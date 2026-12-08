@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+build/
+dist/
+*.egg-info/
+.venv/
+.env
+.env.*
+!.env.example
+*.har
+*.sqlite3*
+research/
+first-run/

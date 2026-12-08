@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "scopedesk"
+version = "0.1.0"
+description = "Local evidence review for authorized security assessments"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+scopedesk = "scopedesk.__main__:main"
+
+[tool.setuptools]
+packages = ["scopedesk"]
+
+[tool.setuptools.package-data]
+scopedesk = ["schema.sql"]

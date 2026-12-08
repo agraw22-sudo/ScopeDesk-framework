@@ -1,0 +1,1 @@
+# ScopeDesk-framework

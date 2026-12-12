@@ -1,0 +1,12 @@
+{
+  "openapi": "3.0.3",
+  "info": {"title": "Local practice service", "version": "1.0"},
+  "paths": {
+    "/status": {
+      "get": {
+        "summary": "Read the service status",
+        "responses": {"200": {"description": "Ready"}}
+      }
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "program": "Local training application",
+  "authorization": "Owner-approved local exercise; replace with your authorization reference",
+  "restrictions": "Own test profiles only. Import only the approved /status route.",
+  "allow": ["http://127.0.0.1:8000/status"],
+  "exclude": [],
+  "methods": ["GET"]
+}

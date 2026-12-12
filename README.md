@@ -40,6 +40,18 @@ Open ScopeDesk from the same folder.
 
 A status code only tells part of the story. A login page can return 200 too. Check the original response before drawing a conclusion.
 
+## Already have a report?
+
+In version 0.2 you can type these commands at the main menu. Existing workspaces pick up the new tables when you open them.
+
+- `import` reads a Burp **issues XML** export or a ZAP **traditional JSON** report. It checks the exact URL list in your workspace, shows a sample and asks before saving. The default file limit is 8 MB. You can raise it to 32 MB in Settings.
+- `inbox` searches by title, URL, source or rule ID. Enter a group ID to preview a draft. Each draft starts as a hypothesis. Attach supporting evidence in the report editor.
+- `notes` shows private notes and other findings linked to the same evidence. Notes stay in the local SQLite file and are left out of reports and AI prompts.
+
+Two entries share a group when their source, rule ID, title, URL and reported severity match. This keeps repeated observations together even when you import a later report. Identical files count once. Different parameters or methods can appear in the same group, so check the original before deciding whether two observations describe the same issue.
+
+The importer reads local files only. It retains the summary fields above, counts and a file hash. Titles and URL paths can contain sensitive information. Review the source file before importing it. For this summary view, scope checks cover URLs only. Method restrictions are checked separately when you attach a HAR entry.
+
 ## Working with real captures
 
 Use a separate browser profile for each approved test account. List the exact URLs and methods in [scope.json](examples/scope.json). Exclusions win. URLs with queries or fragments are rejected.
@@ -50,7 +62,7 @@ ScopeDesk saves the method, URL, status, account alias, role, file hash and entr
 
 ## Optional AI review
 
-Choose **AI provider**, enter a model ID, and set the matching environment variable from [.env.example](.env.example) in the shell that starts ScopeDesk. For a local model, choose **Local** and enter the port of your OpenAI-compatible server. **AI review** shows you the exact draft before you decide whether to send it. Model notes never change a finding's status.
+Choose **AI provider**, enter a model ID, and set the matching environment variable from [.env.example](.env.example) in the shell that starts ScopeDesk. For a local model, choose **Local** and enter the port of your OpenAI-compatible server. **AI review** shows you the exact draft before you decide whether to send it. Model notes never change a finding's status. You can save a reply locally after reading it. When the same draft and provider settings come up again, ScopeDesk displays the saved reply first. Press Enter to reuse it without another API call.
 
 ## If Python can't find scopedesk
 

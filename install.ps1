@@ -11,6 +11,6 @@ if (!(Test-Path $python)) {
     }
     if ($LASTEXITCODE -ne 0) { throw "Could not create the Python environment." }
 }
-& $python -m pip install $PSScriptRoot
+& $python -m pip install "${PSScriptRoot}[full]"
 if ($LASTEXITCODE -ne 0) { throw "ScopeDesk installation failed." }
 Write-Output "Start ScopeDesk with & `"$python`" -m scopedesk"

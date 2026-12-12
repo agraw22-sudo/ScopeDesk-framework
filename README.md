@@ -26,6 +26,38 @@ python3 -m scopedesk
 
 Type `q` to quit. Your work is saved in `~/.scopedesk/default`. Use `--workspace` to keep each project in a separate folder.
 
+## ScopeDesk 0.5
+
+For the full Windows setup, run these commands inside the project folder. Python 3.12 works with all the optional features.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install ".[full]"
+.\.venv\Scripts\python.exe -m scopedesk
+```
+
+On Linux or WSL run `sh install.sh`, then `.venv/bin/python -m scopedesk`. The full install includes Rich, ReportLab, cvss and cryptography. With the standard library alone you can use the plain menu, reporting workflow and chat. Rich automatically switches to plain text for redirected output.
+
+| At the prompt | What to expect |
+| --- | --- |
+| `dashboard` | Counts of findings by decision, sessions, evidence, unlinked entries, documents, saved conversations and inbox groups |
+| `check 1` | A completeness score for finding 1. Filled fields contribute 70 points, evidence contributes 20 and distinct expected and observed descriptions contribute 10. The score measures documentation coverage. |
+| `write report 1` | Ask the configured AI to edit the whole report. Review the proposed changes before accepting. Saving resets approval. The editor rejects edits to impact, reproduction steps, CWE, CVSS justification or severity. |
+| `save chats` | Toggle local chat history. Saving starts disabled. Turning it off keeps earlier conversations. |
+| `chats` | Read or resume a saved conversation. A resumed chat uses the current model and latest finding and saves as a new thread when enabled. |
+| `queue folder` | Parse a directory of existing exports while you use the menu. Use `jobs` to approve the import. |
+| `process` | Queue a summary of the HTTP status codes and available body lengths in saved evidence. |
+| `jobs` | Collect the current job. One job runs at a time. Collect it before switching workspaces or quitting. |
+| `ollama` | List installed models from the local Ollama service at 127.0.0.1 on port 11434 and choose one. Start Ollama first. |
+| `cvss` | Calculate the base score and rating from a supplied CVSS 3.1 vector. Copy the result into your draft if appropriate. |
+| `export 1` | Choose a new filename ending in .pdf, .md, .html or .json. PDF uses standard Latin fonts. |
+
+### Encrypted workspace copies
+
+Run `vault` and choose a new directory. Enter a passphrase of at least 12 characters twice. ScopeDesk opens the encrypted copy after checking its integrity. Reopen that same folder using the Workspace menu or `--workspace`. Keep the passphrase somewhere you can recover it.
+
+Vaults require Python 3.11+ with SQLite serialization and the full install. SQLite runs in memory. Each saved change rewrites the encrypted snapshot using AES-GCM with a fresh nonce and a scrypt-derived key. Open one instance per vault. Large databases need extra memory and write time. Original workspaces, imported source files and exported reports remain separate, with their original protection. Back up the vault after closing ScopeDesk.
+
 ## Give a draft some context
 
 Suppose you're writing up an observation from a test account. You have a short note about what the role can do and a copy of the API documentation. Save both once, then choose which ones to use each time you ask a question.
@@ -41,7 +73,7 @@ Use `summarize my workspace` and `show incomplete findings` without an API key. 
 
 - **policy**, **workflow**, **roles** and **reference** store the text you approve in the workspace database. Use sanitized UTF-8 text or Markdown up to 40,000 characters. Documents are searchable and deduplicated by type and content.
 - **openapi** accepts local OpenAPI 3.x or Swagger 2.0 JSON up to 2 MB. It keeps the title, specification version, method counts and up to 100 short operation summaries. It skips URLs, examples and schemas as separate fields and never follows references. Check the summary text itself for sensitive details.
-- Questions include workspace status counts, up to eight selected documents, your optional finding and the last three exchanges in that chat. The 48 KB limit applies to the encoded packet. Private notes stay local. Closing chat discards the conversation from ScopeDesk memory. Saved documents persist.
+- Questions include workspace status counts, up to eight selected documents, your optional finding and the last three exchanges in that chat. The 48 KB limit applies to the encoded packet. Private notes stay local. Chat history is temporary unless you enable local saving. Saved documents persist.
 - Drafts must cite an attached evidence ID such as `[E1]` when evidence is available, or a selected reference such as `[D1]` otherwise. ScopeDesk checks IDs. You still need to confirm that each source supports the wording.
 
 ## A quick tour
@@ -59,7 +91,7 @@ You can use menu numbers or short phrases. Type `help` for the supported command
 | `notes for 1` | Read private notes or add one |
 | `ai review 1` | Reuse a saved review or approve a new request |
 | `validate 1` | Record a human review decision |
-| `export 1` | Check the preview and approve a new Markdown, HTML or JSON file |
+| `export 1` | Check the preview and approve a new Markdown, HTML, PDF or JSON file |
 
 The command parser accepts a fixed set of phrases. Checks run locally and leave your review decision alone. Similar titles can describe different issues. A missing field means the draft needs attention, even when the underlying observation is correct.
 
@@ -81,7 +113,7 @@ A status code only tells part of the story. A login page can return 200 too. Che
 
 ## Already have a report?
 
-In version 0.2 you can type these commands at the main menu. Existing workspaces pick up the new tables when you open them.
+You can type these commands at the main menu. Existing workspaces pick up the new tables when you open them.
 
 - `import` reads a Burp **issues XML** export or a ZAP **traditional JSON** report. It checks the exact URL list in your workspace, shows a sample and asks before saving. The default file limit is 8 MB. You can raise it to 32 MB in Settings.
 - `inbox` searches by title, URL, source or rule ID. Enter a group ID to preview a draft. Each draft starts as a hypothesis. Attach supporting evidence in the report editor.
@@ -95,7 +127,7 @@ The importer reads local files only. It retains the summary fields above, counts
 
 Use a separate browser profile for each approved test account. List the exact URLs and methods in [scope.json](examples/scope.json). Exclusions win. URLs with queries or fragments are rejected.
 
-ScopeDesk saves the method, URL, status, account alias, role, file hash and entry index. Where the capture includes a response body, it also records its length and a fingerprint you can compare within the workspace. Keep the original HAR private. The database and reports are plain files, so check URLs and notes for sensitive details before sharing.
+ScopeDesk saves the method, URL, status, account alias, role, file hash and entry index. Where the capture includes a response body, it also records its length and a fingerprint you can compare within the workspace. Keep the original HAR private. Default workspaces and exported reports are plain files, so check URLs and notes for sensitive details before sharing.
 
 **Validation queue** records your decision. Editing a reviewed draft resets it to Hypothesis. **Export report** writes Markdown, HTML or JSON to a new file.
 

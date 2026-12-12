@@ -11,3 +11,6 @@ dist/
 *.sqlite3*
 research/
 first-run/
+*.vault
+*.vault.lock*
+.scope-*

@@ -4,10 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scopedesk"
-version = "0.4.0"
+version = "0.5.0"
 description = "Local evidence review for authorized security assessments"
 requires-python = ">=3.10"
 dependencies = []
+
+[project.optional-dependencies]
+full = ["rich>=13", "reportlab>=4", "cvss>=3.4,<4", "cryptography>=43"]
 
 [project.scripts]
 scopedesk = "scopedesk.__main__:main"

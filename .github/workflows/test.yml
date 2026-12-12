@@ -32,7 +32,9 @@ jobs:
       - name: Check portable runtime
         shell: pwsh
         run: |
-          Expand-Archive dist/ScopeDesk-0.7-Windows.zip -DestinationPath portable
+          Expand-Archive dist/ScopeDesk-0.8-Windows.zip -DestinationPath portable
+          & ./portable/ScopeDesk/python.exe -c "import scopedesk.screens, scopedesk.tui; from win32ctypes.pywin32 import win32cred"
+          if ($LASTEXITCODE -ne 0) { throw 'Portable UI import failed' }
           & ./portable/ScopeDesk/ScopeDesk.exe --version
           if ($LASTEXITCODE -ne 0) { throw 'Portable version check failed' }
           & ./portable/ScopeDesk/ScopeDesk.exe --practice
@@ -41,5 +43,5 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Portable dependency check failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: ScopeDesk-0.7-Windows
-          path: dist/ScopeDesk-0.7-Windows.zip
+          name: ScopeDesk-0.8-Windows
+          path: dist/ScopeDesk-0.8-Windows.zip

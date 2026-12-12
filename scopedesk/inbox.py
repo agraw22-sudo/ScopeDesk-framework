@@ -76,21 +76,30 @@ def preview(workspace, path):
 
 
 def commit(workspace, batch):
+    return commit_many(workspace, [batch])
+
+
+def commit_many(workspace, batches):
     db = workspace.db
     added = 0
     with db:
         db.execute("BEGIN IMMEDIATE")
-        if db.execute("SELECT 1 FROM imports WHERE digest=?", (batch.digest,)).fetchone():
-            return 0
-        for key, count in batch.counts.items():
-            result = db.execute("""INSERT OR IGNORE INTO inbox(source,rule,title,asset,severity)
-                                   VALUES(?,?,?,?,?)""", key)
-            added += result.rowcount
-            issue = db.execute("""SELECT id FROM inbox WHERE source=? AND rule=?
-                                  AND title=? AND asset=? AND severity=?""", key).fetchone()[0]
-            db.execute("INSERT INTO imports VALUES(?,?,?)", (batch.digest, issue, count))
-        if batch.counts:
-            workspace.event("imported report summaries")
+        policy = workspace.config("scope")
+        require(policy, "Set up scope first")
+        allowed = set(policy["allow"]) - set(policy["exclude"])
+        for batch in batches:
+            if db.execute("SELECT 1 FROM imports WHERE digest=?", (batch.digest,)).fetchone():
+                continue
+            for key, count in batch.counts.items():
+                require(key[3] in allowed, 'Report outside workspace scope')
+                result = db.execute("""INSERT OR IGNORE INTO inbox(source,rule,title,asset,severity)
+                                       VALUES(?,?,?,?,?)""", key)
+                added += result.rowcount
+                issue = db.execute("""SELECT id FROM inbox WHERE source=? AND rule=?
+                                      AND title=? AND asset=? AND severity=?""", key).fetchone()[0]
+                db.execute("INSERT INTO imports VALUES(?,?,?)", (batch.digest, issue, count))
+            if batch.counts:
+                workspace.event("imported report summaries")
     return added
 
 

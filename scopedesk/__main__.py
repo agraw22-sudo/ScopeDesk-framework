@@ -2,9 +2,10 @@ import argparse
 import http.client
 import json
 import sqlite3
+import re
 from pathlib import Path
 
-from . import advisor, history, inbox, plugins
+from . import advisor, history, inbox, plugins, review
 from .core import DEFAULT_MB, FIELDS, STATES, Workspace, label, read_json, require
 from .output import export
 from .rules import compare
@@ -107,9 +108,11 @@ class Console:
         saved = self.w.save(data, ids, item, before if item else None)
         print(f"Saved finding {saved}.")
 
-    def validate(self):
+    def validate(self, item=None):
         self.findings()
-        item = number("Finding ID")
+        if item is None:
+            item = number("Finding ID")
+        show(review.check(self.w, item))
         snapshot = self.w.report(item)
         show(snapshot)
         show(STATES)
@@ -118,8 +121,10 @@ class Console:
         confirmed = confirm("I checked scope, evidence, limitations and decision. For Verified I independently confirmed reproduction and impact")
         self.w.review(item,status,reviewer,confirmed,snapshot)
 
-    def reports(self):
-        item = number("Finding ID")
+    def reports(self, item=None):
+        if item is None:
+            item = number("Finding ID")
+        show(review.check(self.w, item))
         r = self.w.report(item)
         show(r)
         confirm("I reviewed this version for accuracy and sensitive data")
@@ -137,10 +142,11 @@ class Console:
         require(1 <= port <= 65535,"Invalid port")
         self.w.setting("ai",{"provider":name,"model":model,"port":port})
 
-    def analysis(self):
+    def analysis(self, item=None):
         config = self.w.config("ai")
         require(config,"Configure a provider first")
-        item = number("Finding ID")
+        if item is None:
+            item = number("Finding ID")
         report = self.w.report(item)
         source = "AI / " + json.dumps(config, sort_keys=True)
         saved = history.history(self.w, item, report, source)
@@ -161,9 +167,10 @@ class Console:
         if ask("Save this unverified reply privately in this workspace? [y/N]").lower() == "y":
             history.remember(self.w, item, report, source, result)
 
-    def notes(self):
+    def notes(self, item=None):
         self.findings()
-        item = number("Finding ID")
+        if item is None:
+            item = number("Finding ID")
         report = self.w.report(item)
         show({"shared evidence": history.related(self.w, item),
               "private notes (1 = current version)": history.history(self.w, item, report)})
@@ -224,6 +231,48 @@ class Console:
             confirm("I trust this installed plugin to run Python with my user permissions")
         show(plugins.run(name,self.w.report(number("Finding ID"))))
 
+    def import_folder(self, directory=None):
+        directory = directory or ask_path("Folder of existing XML and JSON reports")
+        results, batches = review.folder_preview(self.w, directory)
+        show(results)
+        if not batches:
+            print("No new reports to save.")
+            return
+        confirm(f"Import summaries from {len(batches)} reports into this workspace")
+        added = inbox.commit_many(self.w, batches)
+        print(f"Added {added} new groups. Type inbox to review them.")
+
+    def check_draft(self, item=None):
+        if item is None:
+            item = number("Finding ID")
+        show(review.check(self.w, item))
+
+    def command(self, text):
+        phrase = " ".join(text.lower().split())
+        shortcuts = {
+            "import": self.import_report, "import folder": self.import_folder,
+            "import reports": self.import_folder, "inbox": self.browse,
+            "show inbox": self.browse, "notes": self.notes, "show findings": self.findings,
+            "show dashboard": self.dashboard, "practice": lambda: show(review.practice()),
+        }
+        if phrase in shortcuts:
+            shortcuts[phrase]()
+            return
+        match = re.fullmatch(r"(check|review|export|show|notes for|ai review|validate) (?:finding |report )?([0-9]+)", phrase)
+        if match:
+            action, key = match.groups()
+            handlers = {"check": self.check_draft, "review": self.check_draft,
+                        "export": self.reports, "show": lambda item: show(self.w.report(item)),
+                        "notes for": self.notes, "ai review": self.analysis, "validate": self.validate}
+            item = int(key)
+            require(0 < item < 2**63, "Invalid finding ID")
+            handlers[action](item)
+            return
+        if phrase not in ("help", "?"):
+            print("Unknown command. Try one of these.")
+        print("show dashboard | show findings | import | import folder | inbox | practice")
+        print("show finding 1 | check 1 | notes for 1 | ai review 1 | validate 1 | export 1")
+
     def loop(self):
         actions = {"Dashboard":self.dashboard,"Program and scope":self.scope,"Workspace":self.workspace,
                    "Test accounts and sessions":self.sessions,"Import assessment evidence":self.capture,
@@ -234,7 +283,10 @@ class Console:
                    "Activity log":lambda:show(self.rows("select * from events order by id desc limit 100")),
                    "Import existing report": self.import_report,
                    "Report inbox": self.browse,
-                   "Private notes and related findings": self.notes}
+                   "Private notes and related findings": self.notes,
+                   "Import a folder of reports": self.import_folder,
+                   "Check a draft": self.check_draft,
+                   "Run a local practice review": lambda: show(review.practice())}
         while True:
             print("\nScopeDesk  |  " + ascii(str(self.path)))
             if not self.w.config("scope"):
@@ -242,13 +294,12 @@ class Console:
             for i,name in enumerate(actions,1):
                 print(f"{i:2}  {name}")
             try:
-                choice = ask("Number, import, inbox, notes, or q").lower()
-                shortcuts = {"import": self.import_report, "inbox": self.browse, "notes": self.notes}
-                if choice in shortcuts:
-                    shortcuts[choice]()
-                    continue
-                if choice.lower()=="q":
+                choice = ask("Number, command, help or q")
+                if choice.lower() in ("q", "quit", "exit"):
                     return
+                if not choice.isdecimal():
+                    self.command(choice)
+                    continue
                 i = int(choice)
                 require(1 <= i <= len(actions),"Unknown selection")
                 list(actions.values())[i-1]()
@@ -261,7 +312,11 @@ class Console:
 def main():
     parser = argparse.ArgumentParser(description="ScopeDesk offline assessment workbench")
     parser.add_argument("--workspace",default=str(Path.home()/".scopedesk"/"default"))
+    parser.add_argument("--practice", action="store_true", help="Run a disposable report review and exit")
     args = parser.parse_args()
+    if args.practice:
+        show(review.practice())
+        return
     try:
         app = Console(args.workspace)
         try:

@@ -2,7 +2,31 @@
 
 Keep captures, test-account roles and report drafts in one research workspace. ScopeDesk helps you compare recorded behavior, check the evidence behind a finding and prepare a report you can stand behind.
 
-Version 0.6 adds a full-screen terminal interface, filtered evidence search, local research search, a queue for background work and policy revision tracking. AI review works with OpenAI, Anthropic, Gemini, OpenRouter and local OpenAI-compatible servers.
+## What's new in 0.7
+
+You can now ask a question across saved references without picking document IDs first. Start with a sanitized workflow file under `add doc`. At the console, try the following.
+
+| Command | Result |
+| --- | --- |
+| `find refund approval` | Rank passages locally by query word coverage. No model required. |
+| `rag Who approves a refund?` | Preview up to five matching passages, then approve a request to the configured AI. |
+| `remember Review meeting` | Save a private workspace note without attaching a finding. |
+| `recall meeting` | Find notes, memories, documents and findings locally. |
+| `index docs` | Build or replace the workspace vector index using an installed Ollama embedding model. |
+| `semantic reimbursement` | Search using local embeddings plus word overlap. |
+| `rag semantic Who approves a reimbursement?` | Select passages with Ollama and use the configured answer provider after preview. |
+
+The Passages view supports word search. Use the AI usage and Models views to inspect previous requests. In the full-screen search box, prefix console commands with `:`.
+
+**Sources and privacy.** Automatic retrieval uses references and current subscribed policies. A standalone policy added through `add doc` remains available for manual selection. Private notes, workspace memories, chat history and finding records stay out of automatic retrieval. Review the actual packet and destinations shown before sending. The first number in `D3@900` identifies document 3. The second is a zero-based character offset. Each passage covers up to 1,100 characters with 200 characters of overlap.
+
+The two `rag` commands display claims only when the model supplies a valid passage ID and an exact quote of at least eight characters. Missing or malformed support is withheld. Check the quote yourself. A real quote can still be interpreted incorrectly. Ordinary chat uses the earlier citation checks.
+
+**Optional semantic search.** Start Ollama on 127.0.0.1 port 11434 with an embedding model installed. Run `index docs` and enter its name. Indexing sends reference text to that service after confirmation. Semantic searches send the question to the same service. The answer provider can be remote. Up to 2,000 passage vectors are stored in workspace SQLite. Ranking scans the vectors locally. Rebuild after adding documents, revising a policy or changing the embedding model. Use `find` or `rag` without Ollama.
+
+**Comparing models.** Use `prices` to enter USD per million input and output tokens for future requests. `usage` shows the latest 100 successful replies. `models` groups them by provider, model and task. Elapsed time includes fallback attempts. Cost estimates cover reported tokens on the successful call and omit discounts, failed calls and embedding costs. Missing usage or rates leave the estimate unknown. Metadata persists even when chat saving is off. The usage table excludes prompts and replies.
+
+Use `rate 1` with the run ID, enter your confidence from 0 to 100, then check the answer against the sources and record yes or no. Repeating the command replaces that assessment. The Brier score averages squared differences between your confidence as a fraction and the verdict (yes = 1). Lower is better. It measures reviewer calibration on rated answers. Model comparisons depend on which tasks you reviewed.
 
 ## Install and start
 
@@ -37,15 +61,15 @@ The numbered menu still runs with the standard library alone. Start it with `pyt
 
 ### Portable Windows package
 
-`tools/build_windows.py` builds `dist/ScopeDesk-0.6-Windows.zip` with an unsigned x64 launcher, Python 3.12.10 and Windows dependency wheels. Extract the whole ZIP and open `ScopeDesk.exe` or `Start.cmd`. Keep the runtime files beside the launcher. The portable app opens the full-screen interface by default.
+`tools/build_windows.py` builds `dist/ScopeDesk-0.7-Windows.zip` with an unsigned x64 launcher, Python 3.12.10 and Windows dependency wheels. Extract the whole ZIP and open `ScopeDesk.exe` or `Start.cmd`. Keep the runtime files beside the launcher. The portable app opens the full-screen interface by default.
 
-The included `Install.ps1` optionally copies it to `%LOCALAPPDATA%\ScopeDesk` and adds a desktop shortcut. Workspaces stay under your user profile. GitHub Actions built the package and passed its native Windows smoke tests. The installer shortcut and manual Windows Terminal rendering still need a hands-on check. Download the tested ZIP from the Artifacts section of [the verification run](https://github.com/agraw22-sudo/ScopeDesk-framework/actions/runs/49004402899). See [TESTED.md](TESTED.md) for the full verification notes.
+The included `Install.ps1` optionally copies it to `%LOCALAPPDATA%\ScopeDesk` and adds a desktop shortcut. Workspaces stay under your user profile. The [GitHub Actions runs](https://github.com/agraw22-sudo/ScopeDesk-framework/actions) include downloadable Windows builds under Artifacts after the runtime checks pass. The desktop shortcut and manual Windows Terminal rendering need a hands-on check.
 
 ## The full-screen workspace
 
-Use the sidebar to open Dashboard, Evidence, Findings, References, Memory, Jobs, Activity, Program, Accounts, Providers, Policies, Plugins, Settings or Diagnostics. Select a row to read its details. The detail panel scrolls. Press **Ctrl+F** to focus the search field, **Ctrl+R** to refresh and **Esc** to return to the console menu.
+Use the sidebar to open Dashboard, Evidence, Findings, References, Memory, Passages, AI usage, Models, Jobs, Activity, Program, Accounts, Providers, Policies, Plugins, Settings or Diagnostics. Select a row to read its details. The detail panel scrolls. Press **Ctrl+F** to focus the search field, **Ctrl+R** to refresh and **Esc** to return to the console menu.
 
-Evidence supports filters such as `status:200 role:reader method:GET`. Memory searches saved documents, finding text and private research notes. Search stays local. It uses text matching and ranking by term frequency, with extra weight for titles.
+Evidence supports filters such as `status:200 role:reader method:GET`. Memory searches saved documents, finding text and private research notes including workspace memories. Search stays local. It uses text matching and ranking by term frequency, with extra weight for titles.
 
 Type a command beginning with `:` in the search field to open a console workflow. For example, `:edit` opens the report editor, `:capture` imports a HAR entry, `:validate 1` opens the review queue and `:export 1` exports a report. These actions continue in the numbered console. Type `tui` there to reopen the interface.
 

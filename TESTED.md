@@ -1,3 +1,9 @@
+# Verification notes for 0.7
+
+The full Linux Python 3.12 suite passed 65 tests. Ten new tests cover persistence and private memory exclusion, current policy selection, semantic ranking with deterministic vectors, index refresh and failure recovery, the loopback embedding request, incorrect quotes, declined requests, malformed model output, token counts, pricing and reviewer calibration.
+
+These tests use simulated AI and embedding services. They check the software contracts and handling of incomplete evidence. They do not measure real model quality or guarantee that a cited passage supports a claim. Windows CI builds the portable ZIP and runs version, practice and dependency checks. See [Actions](https://github.com/agraw22-sudo/ScopeDesk-framework/actions) for each commit's result.
+
 # Verification notes for 0.6
 
 The local Linux Python 3.12 environment passed all 55 tests after the v0.6 changes. GitHub Actions also passed the suite on Linux with Python 3.10 and 3.12 and Windows with Python 3.10 and 3.12. Python 3.10 skips the vault test because SQLite serialization requires a newer Python. The suite covers the earlier importer, scope, validation, vault and reporting behavior plus the additions below.
@@ -26,4 +32,4 @@ The benchmark repeats six fixed status-rule examples 1,000 times. It reports tim
 
 Background tasks are limited to eight uncollected jobs. They are kept in memory and are lost when the process closes. They do not resume after a crash. The worker setting takes effect when opening a workspace.
 
-Policy monitoring checks on workspace startup when enabled. Remote checks require confirmation. There is no scheduler while the program is closed. Search uses indexed metadata filters and substring matching. Semantic embeddings, an online plugin store, and repository editing from the application are still pending.
+Policy monitoring checks on workspace startup when enabled. Remote checks require confirmation. There is no scheduler while the program is closed. Search uses indexed metadata filters and substring matching. An online plugin store and repository editing from the application are still pending.

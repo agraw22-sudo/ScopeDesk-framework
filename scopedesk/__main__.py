@@ -1,0 +1,219 @@
+import argparse
+import http.client
+import json
+import sqlite3
+from pathlib import Path
+
+from . import advisor, plugins
+from .core import DEFAULT_MB, FIELDS, STATES, Workspace, label, read_json, require
+from .output import export
+from .rules import compare
+
+
+def show(obj):
+    print(json.dumps(obj, indent=2, ensure_ascii=True))
+
+
+def ask(prompt):
+    return input(prompt + " > ").strip()
+
+
+def ask_path(prompt):
+    value = ask(prompt)
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        value = value[1:-1]
+    require(value.strip(), "Enter a file or folder path")
+    return Path(value).expanduser()
+
+
+def number(prompt):
+    return int(ask(prompt))
+
+
+def confirm(prompt):
+    require(ask(prompt + " [type YES]") == "YES","Cancelled")
+    return True
+
+
+class Console:
+    def __init__(self,path):
+        self.path = Path(path).expanduser().absolute()
+        self.w = Workspace(self.path)
+
+    def rows(self,sql):
+        return [dict(r) for r in self.w.db.execute(sql)]
+
+    def dashboard(self):
+        show({"workspace":str(self.path),"program":(self.w.config("scope") or {}).get("program"),
+              "sessions":self.rows("select count(*) as count from sessions")[0]["count"],
+              "evidence":self.rows("select count(*) as count from evidence")[0]["count"],
+              "findings":self.rows("select status,count(*) as count from findings group by status")})
+
+    def scope(self):
+        current = self.w.config("scope")
+        if current:
+            show(current)
+            return
+        data,_ = read_json(ask_path("Scope JSON file"),64000)
+        show(data)
+        confirm("I hold authorization and have reviewed these rules")
+        self.w.authorize(data)
+
+    def workspace(self):
+        path = ask_path("Workspace directory")
+        new = Workspace(path)
+        self.w.db.close()
+        self.path,self.w = path,new
+
+    def sessions(self):
+        show(self.rows("select * from sessions"))
+        print("Use a separate browser profile per approved test account. Enter aliases only.")
+        if ask("Create session? [y/N]").lower()=="y":
+            session = self.w.session(ask("Account alias"), ask("Role"))
+            print(f"Created session {session}.")
+
+    def capture(self):
+        show(self.rows("select * from sessions"))
+        session = number("Session ID")
+        path = ask_path("Local HAR path")
+        index = number("Zero-based entry index")
+        confirm("This entry belongs to this test account and meets program restrictions")
+        item = self.w.capture(session, path, index)
+        print(f"Imported evidence {item}.")
+
+    def evidence(self):
+        show(self.rows("select * from evidence order by id desc limit 100"))
+
+    def findings(self):
+        show(self.rows("select id,json_extract(data,'$.title') as title,status,reviewer from findings order by id"))
+
+    def editor(self):
+        self.findings()
+        key = ask("Finding ID to edit, or ENTER to create")
+        item = int(key) if key else None
+        before = self.w.report(item) if item else {}
+        print("Use sanitized notes only. ENTER retains an existing value. Use - to clear it.")
+        data = {}
+        for k in FIELDS:
+            if before.get(k):
+                show(before[k])
+            value = ask(k)
+            data[k] = "" if value=="-" else value or before.get(k,"")
+        self.evidence()
+        previous = [e["id"] for e in before.get("evidence",[])]
+        show({"current evidence":previous})
+        links = ask("Evidence IDs separated by spaces, ENTER to keep, - to clear")
+        ids = ([] if links=="-" else list(map(int,links.split()))) if links else previous
+        saved = self.w.save(data, ids, item, before if item else None)
+        print(f"Saved finding {saved}.")
+
+    def validate(self):
+        self.findings()
+        item = number("Finding ID")
+        snapshot = self.w.report(item)
+        show(snapshot)
+        show(STATES)
+        status = ask("Decision (exact spelling)")
+        reviewer = ask("Reviewer alias")
+        confirmed = confirm("I checked scope, evidence, limitations and decision. For Verified I independently confirmed reproduction and impact")
+        self.w.review(item,status,reviewer,confirmed,snapshot)
+
+    def reports(self):
+        item = number("Finding ID")
+        r = self.w.report(item)
+        show(r)
+        confirm("I reviewed this version for accuracy and sensitive data")
+        export(r,ask_path("New output file (.md, .json or .html)"))
+        with self.w.db:
+            self.w.event("exported report",item)
+
+    def provider(self):
+        show(self.w.config("ai",{}))
+        show(list(advisor.PROVIDERS))
+        name = ask("Provider")
+        require(name in advisor.PROVIDERS,"Unknown provider")
+        model = label(ask("Provider model ID"))
+        port = number("Local server port") if name=="Local" else 8080
+        require(1 <= port <= 65535,"Invalid port")
+        self.w.setting("ai",{"provider":name,"model":model,"port":port})
+
+    def analysis(self):
+        config = self.w.config("ai")
+        require(config,"Configure a provider first")
+        item = number("Finding ID")
+        packet = json.dumps(self.w.report(item),ensure_ascii=True,indent=2)
+        print(packet)
+        print("Destination:",config["provider"]," Model:",ascii(config["model"]))
+        confirm("I am permitted to send this exact packet to this provider")
+        result = advisor.analyze(**config,packet=packet,timeout=self.w.config("timeout",30),
+                                 retries=self.w.config("retries",0))
+        show({"unverified model notes":result})
+        with self.w.db:
+            self.w.event("requested AI review",item)
+
+    def settings(self):
+        for key,default,lo,hi in (("workers",1,1,8),("mb",DEFAULT_MB,1,32),("timeout",30,1,120),("retries",0,0,2)):
+            value = ask(f"{key} [{self.w.config(key,default)}] ({lo}-{hi})")
+            if value:
+                n = int(value)
+                require(lo <= n <= hi,"Outside allowed range")
+                self.w.setting(key,n)
+
+    def rules(self):
+        item = number("Finding ID")
+        rules,_ = read_json(ask_path("Documented role rules JSON"),128000)
+        show(compare(self.w.report(item)["evidence"],rules,self.w.config("workers",1)))
+
+    def plugin(self):
+        show(["status",*plugins.available()])
+        name = ask("Plugin name")
+        if name!="status":
+            confirm("I trust this installed plugin to run Python with my user permissions")
+        show(plugins.run(name,self.w.report(number("Finding ID"))))
+
+    def loop(self):
+        actions = {"Dashboard":self.dashboard,"Program and scope":self.scope,"Workspace":self.workspace,
+                   "Test accounts and sessions":self.sessions,"Import assessment evidence":self.capture,
+                   "Evidence viewer":self.evidence,"Findings":self.findings,"Report editor":self.editor,
+                   "Validation queue":self.validate,"Export report":self.reports,"AI provider":self.provider,
+                   "AI review":self.analysis,"Comparison and plugins":self.plugin,"Settings":self.settings,
+                   "Compare documented role rules":self.rules,
+                   "Activity log":lambda:show(self.rows("select * from events order by id desc limit 100"))}
+        while True:
+            print("\nScopeDesk  |  " + ascii(str(self.path)))
+            if not self.w.config("scope"):
+                print("New workspace. Choose 2 to load your scope file or 3 to open another workspace.")
+            for i,name in enumerate(actions,1):
+                print(f"{i:2}  {name}")
+            try:
+                choice = ask("Select number or q")
+                if choice.lower()=="q":
+                    return
+                i = int(choice)
+                require(1 <= i <= len(actions),"Unknown selection")
+                list(actions.values())[i-1]()
+            except (ValueError,OSError,sqlite3.Error,TypeError,KeyError,IndexError,http.client.HTTPException,RecursionError) as exc:
+                print("Action failed:",ascii(str(exc))[:240])
+            except KeyboardInterrupt:
+                print("\nAction cancelled.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="ScopeDesk offline assessment workbench")
+    parser.add_argument("--workspace",default=str(Path.home()/".scopedesk"/"default"))
+    args = parser.parse_args()
+    try:
+        app = Console(args.workspace)
+        try:
+            app.loop()
+        finally:
+            app.w.db.close()
+    except (EOFError,KeyboardInterrupt):
+        pass
+    except (OSError,sqlite3.Error) as exc:
+        parser.exit(1,"Workspace error: " + ascii(str(exc)) + "\n")
+
+
+if __name__ == "__main__":
+    main()
+

@@ -39,7 +39,7 @@ The numbered menu still runs with the standard library alone. Start it with `pyt
 
 `tools/build_windows.py` builds `dist/ScopeDesk-0.6-Windows.zip` with an unsigned x64 launcher, Python 3.12.10 and Windows dependency wheels. Extract the whole ZIP and open `ScopeDesk.exe` or `Start.cmd`. Keep the runtime files beside the launcher. The portable app opens the full-screen interface by default.
 
-The included `Install.ps1` optionally copies it to `%LOCALAPPDATA%\ScopeDesk` and adds a desktop shortcut. Workspaces stay under your user profile. Building and checking the archive on Linux does not establish that it runs correctly on Windows. See [TESTED.md](TESTED.md) for current verification and the Windows CI checks.
+The included `Install.ps1` optionally copies it to `%LOCALAPPDATA%\ScopeDesk` and adds a desktop shortcut. Workspaces stay under your user profile. GitHub Actions built the package and passed its native Windows smoke tests. The installer shortcut and manual Windows Terminal rendering still need a hands-on check. Download the tested ZIP from the Artifacts section of [the verification run](https://github.com/agraw22-sudo/ScopeDesk-framework/actions/runs/49004402899). See [TESTED.md](TESTED.md) for the full verification notes.
 
 ## The full-screen workspace
 

@@ -1,6 +1,6 @@
 # Verification notes for 0.6
 
-The Linux Python 3.12 environment passed 55 tests after the v0.6 changes. The suite covers the earlier importer, scope, validation, vault and reporting behavior plus the additions below.
+The local Linux Python 3.12 environment passed all 55 tests after the v0.6 changes. GitHub Actions also passed the suite on Linux with Python 3.10 and 3.12 and Windows with Python 3.10 and 3.12. Python 3.10 skips the vault test because SQLite serialization requires a newer Python. The suite covers the earlier importer, scope, validation, vault and reporting behavior plus the additions below.
 
 - Textual headless navigation, finding search, literal markup in titles and returning to a console action.
 - Evidence filters, malformed numeric filters and SQL injection attempts in search terms.
@@ -13,7 +13,7 @@ The Linux Python 3.12 environment passed 55 tests after the v0.6 changes. The su
 
 The integration suite starts a loopback server and imports its captured HTTP exchange. No third-party assessment is involved. AI, Firecrawl, GitHub and Ollama tests use simulated responses. Real service credentials, availability and model output quality remain unverified.
 
-The Windows package builder produces a ZIP with an unsigned distlib PE launcher, the Python 3.12.10 embeddable runtime and Windows x64 dependency wheels. The archive and launcher payload were inspected on Linux. Native Windows execution, the installer shortcut and the full-screen interface in Windows Terminal remain unverified locally. The GitHub workflow runs the test suite on Linux and Windows and builds and smoke-tests the portable runtime. Check the workflow outcome before treating those platforms as verified.
+The Windows package builder produces a ZIP with an unsigned distlib PE launcher, the Python 3.12.10 embeddable runtime and Windows x64 dependency wheels. The archive and launcher payload were inspected on Linux. GitHub Actions built the Windows package and successfully ran its native executable with --version, --practice and --doctor. The Windows test suite also exercised the interface headlessly. The desktop shortcut installer and manual rendering in Windows Terminal remain unverified. Results and the tested Windows download are available in [the verification run](https://github.com/agraw22-sudo/ScopeDesk-framework/actions/runs/49004402899).
 
 Run from the repository root with the full extras installed.
 

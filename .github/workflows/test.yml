@@ -1,0 +1,45 @@
+name: Tests and Windows package
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.10', '3.12']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install ".[full]"
+      - run: python -m unittest discover -s tests -v
+      - run: python -m scopedesk --practice
+      - run: python -m scopedesk --doctor
+  windows-package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tools/build_windows.py
+      - name: Check portable runtime
+        shell: pwsh
+        run: |
+          Expand-Archive dist/ScopeDesk-0.6-Windows.zip -DestinationPath portable
+          & ./portable/ScopeDesk/ScopeDesk.exe --version
+          if ($LASTEXITCODE -ne 0) { throw 'Portable version check failed' }
+          & ./portable/ScopeDesk/ScopeDesk.exe --practice
+          if ($LASTEXITCODE -ne 0) { throw 'Portable practice check failed' }
+          & ./portable/ScopeDesk/ScopeDesk.exe --doctor
+          if ($LASTEXITCODE -ne 0) { throw 'Portable dependency check failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ScopeDesk-0.6-Windows
+          path: dist/ScopeDesk-0.6-Windows.zip

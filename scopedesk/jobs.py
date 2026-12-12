@@ -11,10 +11,11 @@ class Jobs:
         self.pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="scopedesk")
         self.limit, self.entries, self.next_id = limit, {}, 1
 
-    def submit(self, name, function, *args):
+    def submit(self, name, function, *args, job_id=None):
         require(len(self.entries) < self.limit, "Collect or cancel jobs before adding more")
-        key = self.next_id
-        self.next_id += 1
+        key = job_id or self.next_id
+        require(key not in self.entries, "Job is already active")
+        self.next_id = max(key+1, self.next_id)
         self.entries[key] = dict(name=name, created=datetime.now(timezone.utc).isoformat(),
                                  future=self.pool.submit(function, *args))
         return key

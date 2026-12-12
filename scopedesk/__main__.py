@@ -1,6 +1,6 @@
 import argparse
 import time
-from . import retrieval, usage
+from . import retrieval, usage, recovery, preferences
 from getpass import getpass
 import http.client
 import json
@@ -431,25 +431,79 @@ class Console:
         self.w.setting("ai", {"provider": "Local", "port": 11434, "model": names[key-1]})
         print("Local model selected.")
 
+    def store_key(self):
+        import sys
+        require(sys.platform == "win32" and sys.stdin.isatty(), "Open an interactive Windows console")
+        provider = ask("OpenAI, OpenRouter, Gemini or Anthropic")
+        require(provider in advisor.PROVIDERS and provider != "Local", "Choose a cloud provider")
+        confirm("Save or replace this provider key for all ScopeDesk workspaces in this Windows account")
+        preferences.windows_key(provider, getpass("Provider API key: "))
+        print("Saved in Windows Credential Manager. Environment variables take priority.")
+
+    def backup(self):
+        dest = ask_path("New backup directory")
+        recovery.backup(self.w, dest)
+        print("Backup created in", ascii(str(dest)))
+
+    def restore(self):
+        origin = ask_path("Trusted ScopeDesk backup directory")
+        dest = ask_path("New workspace directory")
+        password = getpass("Vault passphrase: ") if (origin / "scope.vault").exists() else None
+        recovery.restore(origin, dest, password)
+        print("Restored. Use Workspace to open", ascii(str(dest)))
+
     def queue_folder(self):
-        scope = self.w.config("scope")
-        require(scope, "Set up program scope first")
+        require(self.w.config("scope"), "Set up program scope first")
         path = ask_path("Directory of existing reports").absolute()
-        digests = [(row[0],) for row in self.w.db.execute("SELECT DISTINCT digest FROM imports")]
-        key = self.tasks.submit("Report folder", desk.prepare_folder, path, scope, self.w.config("mb", DEFAULT_MB), digests)
-        print(f"Queued job {key}. Type jobs to review and approve it.")
+        require(path.is_dir(), "Choose a directory")
+        self.enqueue("Report folder", str(path))
 
     def background(self):
-        rows = [tuple(r) for r in self.w.db.execute("SELECT status,body_bytes FROM evidence")]
-        key = self.tasks.submit("Evidence summary", desk.evidence_summary, rows)
+        self.enqueue("Evidence summary", None)
+
+    def enqueue(self, name, folder):
+        with self.w.db:
+            require(self.w.db.execute("SELECT count(*) FROM pending_jobs").fetchone()[0] < self.tasks.limit,
+                    "Collect or cancel old jobs first")
+            key = self.w.db.execute("INSERT INTO pending_jobs(name,folder) VALUES(?,?)", (name,folder)).lastrowid
+        self.resume(key)
+
+    def resume(self, key):
+        row = self.w.db.execute("SELECT name,folder FROM pending_jobs WHERE id=?", (key,)).fetchone()
+        require(row, "Unknown job ID")
+        name, folder = row
+        if name == "Report folder":
+            scope = self.w.config("scope")
+            require(scope, "Set up program scope first")
+            digests = [(r[0],) for r in self.w.db.execute("SELECT DISTINCT digest FROM imports")]
+            self.tasks.submit(name, desk.prepare_folder, Path(folder), scope,
+                              self.w.config("mb", DEFAULT_MB), digests, job_id=key)
+        else:
+            require(name == "Evidence summary", "Unknown job type")
+            rows = [tuple(r) for r in self.w.db.execute("SELECT status,body_bytes FROM evidence")]
+            self.tasks.submit(name, desk.evidence_summary, rows, job_id=key)
         print(f"Queued job {key}. Type jobs for results.")
 
+    def job_list(self):
+        active = {r["id"]:r["state"] for r in self.tasks.list()}
+        return [dict(row, state=active.get(row["id"], "resume required"))
+                for row in self.w.db.execute("SELECT * FROM pending_jobs ORDER BY id")]
+
     def jobs(self):
-        show(self.tasks.list())
+        show(self.job_list())
         if len(self.tasks.entries) == 1 and self.job.done():
             self.collect_job(next(iter(self.tasks.entries)))
-        elif self.tasks.entries:
-            print("Use collect <id> for a finished job or cancel <id> for a queued job.")
+        else:
+            print("Use collect <id>, resume <id> or cancel <id>.")
+
+    def remove_job(self, key):
+        with self.w.db:
+            require(self.w.db.execute("DELETE FROM pending_jobs WHERE id=?", (key,)).rowcount, "Unknown job ID")
+
+    def cancel_job(self, key):
+        if key in self.tasks.entries:
+            self.tasks.cancel(key)
+        self.remove_job(key)
 
     def collect_job(self, key):
         result = self.tasks.collect(key)
@@ -457,6 +511,7 @@ class Console:
             self.approve_batch(*result)
         elif result is not None:
             show(result)
+        self.remove_job(key)
 
     def add_policy(self):
         kind = ask("Policy source (local or firecrawl)")
@@ -581,16 +636,19 @@ class Console:
             if text.casefold().startswith(prefix):
                 show(function(self.w, text[len(prefix):]))
                 return
-        match_job = re.fullmatch(r"(collect|cancel) ([0-9]+)", text.lower())
+        match_job = re.fullmatch(r"(collect|cancel|resume) ([0-9]+)", text.lower())
         if match_job:
             action, key = match_job.groups()
-            (self.collect_job if action == "collect" else self.tasks.cancel)(int(key))
+            {"collect": self.collect_job, "cancel": self.cancel_job, "resume": self.resume}[action](int(key))
             return
         if text.lower().startswith("ask "):
             self.chat(text[4:].strip())
             return
         phrase = " ".join(text.lower().split())
         shortcuts = {
+            "updates": lambda: show(preferences.updates()), "store key": self.store_key,
+            "backup": self.backup, "restore": self.restore,
+            "recovery": lambda: show(self.rows("SELECT slot,changed FROM editor_drafts")),
             "usage": lambda: show(self.rows("SELECT * FROM ai_runs ORDER BY id DESC LIMIT 100")),
             "models": lambda: show(usage.comparison(self.w)),
             "prices": self.set_rates, "index docs": self.index_docs,
@@ -625,6 +683,7 @@ class Console:
             return
         if phrase not in ("help", "?"):
             print("Unknown command. Try one of these.")
+        print("backup | restore | recovery | resume 1 | updates | store key")
         print("remember <title> | find <words> | index docs | semantic <question> | rag <question> | rag semantic <question>")
         print("usage | models | prices | rate 1")
         print("dashboard | write report 1 | ollama | chats | save chats | vault | cvss | process | queue folder | jobs")

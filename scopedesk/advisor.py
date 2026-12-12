@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from .core import require
 from .usage import Reply
+from .preferences import windows_key
 
 PROVIDERS = {
     "OpenAI": ("https://api.openai.com/v1/chat/completions","OPENAI_API_KEY"),
@@ -68,6 +69,8 @@ def analyze(provider, model, packet, timeout=30, retries=0, port=8080, task="rev
     instruction = TASKS[task]
     url,key_name = PROVIDERS[provider]
     key = os.environ.get(key_name)
+    if not key and provider != "Local":
+        key = windows_key(provider)
     require(provider == "Local" or key, "Set " + key_name + " in your environment")
     require(1 <= timeout <= 120 and 0 <= retries <= 2 and 1 <= port <= 65535, "Invalid transport limits")
     require(len(packet.encode()) <= 48_000, "Review packet exceeds 48 KB")

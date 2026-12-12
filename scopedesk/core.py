@@ -136,7 +136,7 @@ class Workspace:
             self.event("imported evidence",item)
             return item
 
-    def save(self, data, evidence, item=None, snapshot=None):
+    def save(self, data, evidence, item=None, snapshot=None, *, draft_revision=None):
         require(set(data) == set(FIELDS) and all(isinstance(v,str) for v in data.values()), "Invalid report fields")
         label(data["title"])
         for v in data.values():
@@ -144,6 +144,10 @@ class Workspace:
                 label(v)
         with self.db:
             self.db.execute("begin immediate")
+            if draft_revision:
+                deleted = self.db.execute("DELETE FROM editor_drafts WHERE slot=? AND revision=?",
+                                          (item or 0, draft_revision))
+                require(deleted.rowcount, "Another editor changed this draft")
             if snapshot is not None:
                 require(self.report(item) == snapshot,"Finding changed; reopen editor")
             if item is None:

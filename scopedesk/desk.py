@@ -45,7 +45,7 @@ def evidence_summary(rows):
 
 def menu(actions, path, workspace, job):
     if Console is None or not sys.stdout.isatty():
-        print("\nScopeDesk 0.7  |  " + ascii(str(path)))
+        print("\nScopeDesk 0.8  |  " + ascii(str(path)))
         for i, name in enumerate(actions, 1):
             print(f"{i:2}  {name}")
         return
@@ -56,7 +56,7 @@ def menu(actions, path, workspace, job):
     header = Text(f"{total} findings   {data['evidence']} evidence   {data['inbox']} groups   "
                   f"{data['documents']} references   •   {status}", style="bold cyan")
     header.append("\n" + ascii(str(path)), style="dim")
-    console.print(Panel(header, title="ScopeDesk  /  0.7", border_style="blue"))
+    console.print(Panel(header, title="ScopeDesk  /  0.8", border_style="blue"))
     columns = 3 if console.width >= 112 else 2 if console.width >= 74 else 1
     grid = Table.grid(expand=True, padding=(0, 2))
     for _ in range(columns):

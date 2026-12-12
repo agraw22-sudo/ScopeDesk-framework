@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 import urllib.request
 import zipfile
 
-VERSION = "0.6"
+VERSION = "0.7"
 RUNTIME = "3.12.10"
 ROOT = Path(__file__).resolve().parents[1]
 

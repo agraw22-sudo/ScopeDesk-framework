@@ -51,3 +51,17 @@ CREATE TABLE IF NOT EXISTS conversations(
     provider TEXT NOT NULL,
     turns TEXT NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS evidence_status ON evidence(status,id);
+CREATE INDEX IF NOT EXISTS evidence_session ON evidence(session,id);
+CREATE INDEX IF NOT EXISTS evidence_method ON evidence(method,id);
+CREATE INDEX IF NOT EXISTS sessions_role ON sessions(role,id);
+CREATE TABLE IF NOT EXISTS policy_sources(
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    title TEXT NOT NULL,
+    document INTEGER NOT NULL REFERENCES documents(id),
+    checked TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(kind, origin)
+);

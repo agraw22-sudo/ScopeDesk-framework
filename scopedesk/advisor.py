@@ -36,6 +36,29 @@ TASKS = {
 }
 
 
+class ProviderError(ValueError):
+    def __init__(self, status):
+        self.status = status
+        super().__init__(f"Provider returned HTTP {status}")
+
+
+def routed(configurations, **kwargs):
+    """Only use destinations already included in the researcher's approval."""
+    require(1 <= len(configurations) <= 3, "Choose one to three providers")
+    attempts = []
+    for index, config in enumerate(configurations):
+        try:
+            answer = analyze(**config, **kwargs)
+            return answer, config, attempts
+        except (OSError, http.client.HTTPException, ProviderError) as exc:
+            if isinstance(exc, ProviderError) and exc.status not in (408, 429, 500, 502, 503, 504):
+                raise
+            attempts.append({"provider": config["provider"], "model": config["model"],
+                             "reason": str(exc) if isinstance(exc, ProviderError) else "Connection failed"})
+            if index == len(configurations)-1:
+                raise
+
+
 def analyze(provider, model, packet, timeout=30, retries=0, port=8080, task="review"):
     instruction = TASKS[task]
     url,key_name = PROVIDERS[provider]
@@ -62,7 +85,8 @@ def analyze(provider, model, packet, timeout=30, retries=0, port=8080, task="rev
             if response.status in (429,503) and attempt < retries:
                 time.sleep(2**attempt)
                 continue
-            require(response.status == 200, f"Provider returned HTTP {response.status}")
+            if response.status != 200:
+                raise ProviderError(response.status)
             raw = response.read(128_001)
             require(len(raw)<=128_000,"Response exceeded limit")
             data = json.loads(raw)

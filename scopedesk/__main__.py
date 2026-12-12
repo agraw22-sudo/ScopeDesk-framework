@@ -1,5 +1,4 @@
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 from getpass import getpass
 import http.client
 import json
@@ -7,7 +6,8 @@ import sqlite3
 import re
 from pathlib import Path
 
-from . import advisor, context, desk, history, inbox, plugins, review
+from . import __version__, advisor, context, desk, diagnostics, history, inbox, integrations, plugins, review, search
+from .jobs import Jobs
 from .core import DEFAULT_MB, FIELDS, STATES, Workspace, label, read_json, require
 from .output import export
 from .rules import compare
@@ -47,8 +47,13 @@ class Console:
     def __init__(self,path):
         self.path = Path(path).expanduser().absolute()
         self.w = open_workspace(self.path)
-        self.pool = ThreadPoolExecutor(max_workers=1)
-        self.job = None
+        self.tasks = Jobs(workers=self.w.config("workers", 1))
+        self.pool = self.tasks
+        self.last_provider = None
+
+    @property
+    def job(self):
+        return next((entry["future"] for entry in self.tasks.entries.values()), None)
 
     def rows(self,sql):
         return [dict(r) for r in self.w.db.execute(sql)]
@@ -74,6 +79,9 @@ class Console:
         new = open_workspace(path)
         self.w.db.close()
         self.path,self.w = path,new
+        self.tasks.shutdown()
+        self.tasks = Jobs(workers=self.w.config("workers", 1))
+        self.pool = self.tasks
 
     def sessions(self):
         show(self.rows("select * from sessions"))
@@ -151,30 +159,51 @@ class Console:
         require(1 <= port <= 65535,"Invalid port")
         self.w.setting("ai",{"provider":name,"model":model,"port":port})
 
+    def fallback(self):
+        show(self.w.config("ai_fallback", []))
+        name = ask("Fallback provider or Enter to disable")
+        if not name:
+            self.w.setting("ai_fallback", [])
+            return
+        require(name in advisor.PROVIDERS, "Unknown provider")
+        model = label(ask("Model ID"))
+        port = number("Local port") if name == "Local" else 8080
+        require(1 <= port <= 65535, "Invalid port")
+        self.w.setting("ai_fallback", [dict(provider=name, model=model, port=port)])
+
+    def route(self, packet, task="review"):
+        primary = self.w.config("ai")
+        require(primary, "Configure a provider first")
+        configurations = [primary] + self.w.config("ai_fallback", [])
+        print(packet)
+        show({"approved destinations in order": configurations})
+        confirm("I am permitted to send this exact packet to each listed destination if needed")
+        answer, actual, failures = advisor.routed(configurations, task=task, packet=packet,
+            timeout=self.w.config("timeout", 30), retries=self.w.config("retries", 0))
+        self.last_provider = actual
+        show({"response provider": actual, "earlier connection failures": failures})
+        return answer
+
     def analysis(self, item=None):
         config = self.w.config("ai")
         require(config,"Configure a provider first")
         if item is None:
             item = number("Finding ID")
         report = self.w.report(item)
-        source = "AI / " + json.dumps(config, sort_keys=True)
+        source = "AI / " + json.dumps([config] + self.w.config("ai_fallback", []), sort_keys=True)
         saved = history.history(self.w, item, report, source)
         if saved:
             show({"saved unverified review": saved[0]["text"]})
             if ask("Request a fresh review? [y/N]").lower() != "y":
                 return
         packet = json.dumps(report, ensure_ascii=True, indent=2)
-        print(packet)
-        print("Destination:",config["provider"]," Model:",ascii(config["model"]))
-        confirm("I am permitted to send this exact packet to this provider")
-        result = advisor.analyze(**config,packet=packet,timeout=self.w.config("timeout",30),
-                                 retries=self.w.config("retries",0))
+        result = self.route(packet)
         show({"unverified model notes":result})
         with self.w.db:
             self.w.event("requested AI review",item)
 
         if ask("Save this unverified reply privately in this workspace? [y/N]").lower() == "y":
-            history.remember(self.w, item, report, source, result)
+            history.remember(self.w, item, report, source, json.dumps(self.last_provider) + "\n" + result)
 
     def notes(self, item=None):
         self.findings()
@@ -287,11 +316,7 @@ class Console:
         config = self.w.config("ai")
         require(config, "Choose AI provider in menu 11 first")
         packet = json.dumps(data, ensure_ascii=True)
-        print(packet)
-        show({"destination": config})
-        confirm("Send the displayed data to this provider")
-        answer = advisor.analyze(**config, task=task, packet=packet,
-                                 timeout=self.w.config("timeout", 30), retries=self.w.config("retries", 0))
+        answer = self.route(packet, task)
         with self.w.db:
             self.w.event("requested " + task)
         show({"unverified response": answer})
@@ -317,11 +342,16 @@ class Console:
             turns.append({"question": question, "answer": answer})
             if self.w.config("save_chats", False):
                 if thread_id is None:
-                    thread_id = desk.save_chat(self.w, item, ids, self.w.config("ai"), turns)
+                    thread_id = desk.save_chat(self.w, item, ids, self.last_provider, turns)
                 else:
                     with self.w.db:
                         self.w.db.execute("UPDATE conversations SET turns=? WHERE id=?",
                                           (json.dumps(turns), thread_id))
+                        provenance = self.last_provider["provider"] + "/" + self.last_provider["model"]
+                        recorded = self.w.db.execute("SELECT provider FROM conversations WHERE id=?", (thread_id,)).fetchone()[0]
+                        if provenance not in recorded.split(" -> "):
+                            self.w.db.execute("UPDATE conversations SET provider=? WHERE id=?",
+                                              (recorded + " -> " + provenance, thread_id))
             question = None
 
     def draft_summary(self, item=None):
@@ -397,32 +427,80 @@ class Console:
         print("Local model selected.")
 
     def queue_folder(self):
-        require(self.job is None, "Collect the previous job first")
         scope = self.w.config("scope")
         require(scope, "Set up program scope first")
         path = ask_path("Directory of existing reports").absolute()
         digests = [(row[0],) for row in self.w.db.execute("SELECT DISTINCT digest FROM imports")]
-        self.job = self.pool.submit(desk.prepare_folder, path, scope, self.w.config("mb", DEFAULT_MB), digests)
-        print("Preparing import. Type jobs to review and approve it.")
+        key = self.tasks.submit("Report folder", desk.prepare_folder, path, scope, self.w.config("mb", DEFAULT_MB), digests)
+        print(f"Queued job {key}. Type jobs to review and approve it.")
 
     def background(self):
-        require(self.job is None, "Use jobs to collect the previous result first")
         rows = [tuple(r) for r in self.w.db.execute("SELECT status,body_bytes FROM evidence")]
-        self.job = self.pool.submit(desk.evidence_summary, rows)
-        print("Processing saved evidence. Type jobs for results.")
+        key = self.tasks.submit("Evidence summary", desk.evidence_summary, rows)
+        print(f"Queued job {key}. Type jobs for results.")
 
     def jobs(self):
-        if self.job is None:
-            print("No pending work.")
-        elif self.job.done():
-            job, self.job = self.job, None
-            result = job.result()
-            if isinstance(result, tuple):
-                self.approve_batch(*result)
-            else:
+        show(self.tasks.list())
+        if len(self.tasks.entries) == 1 and self.job.done():
+            self.collect_job(next(iter(self.tasks.entries)))
+        elif self.tasks.entries:
+            print("Use collect <id> for a finished job or cancel <id> for a queued job.")
+
+    def collect_job(self, key):
+        result = self.tasks.collect(key)
+        if isinstance(result, tuple):
+            self.approve_batch(*result)
+        elif result is not None:
+            show(result)
+
+    def add_policy(self):
+        kind = ask("Policy source (local or firecrawl)")
+        origin = str(ask_path("Policy file")) if kind == "local" else ask("Public policy HTTPS URL")
+        if kind == "firecrawl":
+            integrations.public_url(origin)
+            show({"documentation URL sent to Firecrawl": origin})
+            confirm("Retrieve this public program policy through Firecrawl")
+        text = integrations.fetch_source(kind, origin, self.w.config("timeout", 30))
+        show({"policy text": text})
+        title = ask("Policy title")
+        confirm("Save this reference and its source for future comparisons")
+        show({"document": integrations.subscribe(self.w, kind, origin, title, text)})
+
+    def sync_policy(self):
+        for source in integrations.policies(self.w):
+            show({"checking": source["origin"], "source": source["kind"]})
+            try:
+                if source["kind"] == "firecrawl":
+                    confirm("Retrieve this public policy through Firecrawl for comparison")
+                text = integrations.fetch_source(source["kind"], source["origin"], self.w.config("timeout", 30))
+                result = integrations.policy_diff(self.w, source, text)
                 show(result)
-        else:
-            print("Still processing. Type jobs again later.")
+                if result["changed"]:
+                    confirm("Keep this revision as a reference. Review program scope separately")
+                    integrations.subscribe(self.w, source["kind"], source["origin"], source["title"], text)
+                else:
+                    with self.w.db:
+                        self.w.db.execute("UPDATE policy_sources SET checked=CURRENT_TIMESTAMP WHERE id=?", (source["id"],))
+            except (OSError, ValueError, KeyError, http.client.HTTPException) as exc:
+                print("Policy check failed:", ascii(str(exc))[:240])
+
+    def watch_policy(self):
+        enabled = not self.w.config("policy_auto_check", False)
+        self.w.setting("policy_auto_check", enabled)
+        print("Check subscribed policies on startup", "enabled" if enabled else "disabled")
+
+    def github(self):
+        show(integrations.github_owned(ask("Your GitHub owner/repository (requires gh auth login)")))
+
+    def tui(self):
+        try:
+            from .tui import ResearchDesk
+        except ImportError:
+            print('Textual is missing. Opening the console menu. Install it with python -m pip install ".[tui]"')
+            return
+        pending = ResearchDesk(self).run()
+        if pending:
+            self.command(pending)
 
     def calculator(self):
         show(desk.cvss_score(ask("CVSS 3.1 vector")))
@@ -435,11 +513,26 @@ class Console:
         print("Chat saving", "enabled" if enabled else "disabled")
 
     def command(self, text):
+        for prefix, function in (("search ", search.evidence), ("recall ", search.memory)):
+            if text.casefold().startswith(prefix):
+                show(function(self.w, text[len(prefix):]))
+                return
+        match_job = re.fullmatch(r"(collect|cancel) ([0-9]+)", text.lower())
+        if match_job:
+            action, key = match_job.groups()
+            (self.collect_job if action == "collect" else self.tasks.cancel)(int(key))
+            return
         if text.lower().startswith("ask "):
             self.chat(text[4:].strip())
             return
         phrase = " ".join(text.lower().split())
         shortcuts = {
+            "tui": self.tui, "doctor": lambda: show(diagnostics.check()), "ai fallback": self.fallback,
+            "policy add": self.add_policy, "policy sync": self.sync_policy, "policy watch": self.watch_policy,
+            "policies": lambda: show(integrations.policies(self.w)), "github": self.github,
+            "plugins": lambda: show(diagnostics.check()["installed plugins"]),
+            "edit": self.editor, "provider": self.provider, "settings": self.settings,
+            "scope": self.scope, "sessions": self.sessions, "capture": self.capture,
             "dashboard": self.dashboard, "ollama": self.ollama, "chats": self.conversations,
             "save chats": self.toggle_history, "vault": self.vault_copy, "cvss": self.calculator,
             "process": self.background, "jobs": self.jobs, "queue folder": self.queue_folder,
@@ -469,6 +562,8 @@ class Console:
         print("add doc | docs | chat | ask <question> | draft 1 | show incomplete findings")
         print("show dashboard | show findings | import | import folder | inbox | practice")
         print("show finding 1 | check 1 | notes for 1 | ai review 1 | validate 1 | export 1")
+        print("tui | search status:200 role:reader | recall <words> | doctor | plugins | github")
+        print("ai fallback | policy add | policies | policy sync | policy watch | collect 1 | cancel 1")
 
     def loop(self):
         actions = {"Dashboard":self.dashboard,"Program and scope":self.scope,"Workspace":self.workspace,
@@ -494,6 +589,9 @@ class Console:
                    "Toggle chat saving": self.toggle_history, "Encrypted copy": self.vault_copy,
                    "Process saved evidence": self.background, "Job results": self.jobs,
                    "Queue report folder": self.queue_folder}
+        actions.update({"Full-screen workspace": self.tui, "Dependency diagnostics": lambda: show(diagnostics.check()),
+                        "AI fallback": self.fallback, "Add policy source": self.add_policy,
+                        "Compare subscribed policies": self.sync_policy, "Owned GitHub repository": self.github})
         while True:
             desk.menu(actions, self.path, self.w, self.job)
             if not self.w.config("scope"):
@@ -516,15 +614,26 @@ class Console:
 
 def main():
     parser = argparse.ArgumentParser(description="ScopeDesk offline assessment workbench")
+    parser.add_argument("--version", action="version", version="ScopeDesk " + __version__)
+    parser.add_argument("--tui", action="store_true", help="Open the full-screen terminal interface")
+    parser.add_argument("--console", action="store_true", help="Use the numbered menu")
+    parser.add_argument("--doctor", action="store_true", help="Check dependencies and exit")
     parser.add_argument("--workspace",default=str(Path.home()/".scopedesk"/"default"))
     parser.add_argument("--practice", action="store_true", help="Run a disposable report review and exit")
     args = parser.parse_args()
+    if args.doctor:
+        show(diagnostics.check())
+        return
     if args.practice:
         show(review.practice())
         return
     try:
         app = Console(args.workspace)
         try:
+            if app.w.config("policy_auto_check", False):
+                app.sync_policy()
+            if args.tui and not args.console:
+                app.tui()
             app.loop()
         finally:
             app.pool.shutdown(wait=True)

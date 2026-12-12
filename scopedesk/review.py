@@ -20,12 +20,21 @@ def check(workspace, item):
     related = history.related(workspace, item)
     if related:
         warnings.append("Other drafts cite the same evidence. Check for duplicate reports.")
+    placeholders = {"todo", "tbd", "unknown", "n/a", "pending", "test", "-"}
+    weak = [field for field in FIELDS if report[field].strip().casefold() in placeholders]
+    if weak:
+        warnings.append("Placeholder text in " + ", ".join(weak))
+    if report["evidence"] and all(e.get("body_bytes") is None for e in report["evidence"]):
+        warnings.append("Attached evidence has no recorded response body lengths")
+    if report["status"] == "Verified" and not report.get("reviewer"):
+        warnings.append("Verified record has no reviewer alias")
     same_title = workspace.db.execute("""
         SELECT id FROM findings WHERE id<>? AND
         lower(trim(json_extract(data, '$.title')))=lower(trim(?)) LIMIT 10
         """, (item, report["title"])).fetchall()
     return {"completeness / 100": desk.quality(report), "finding": item, "status": report["status"], "missing": missing,
-            "review flags": warnings, "shared evidence": related,
+            "review flags": warnings, "placeholder fields": weak,
+            "assessment": "Documentation checks only. A complete draft still needs human verification.", "shared evidence": related,
             "similar titles": [row[0] for row in same_title]}
 
 

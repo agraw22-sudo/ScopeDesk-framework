@@ -33,3 +33,12 @@ CREATE TABLE IF NOT EXISTS notes(
 );
 CREATE INDEX IF NOT EXISTS notes_by_finding ON notes(finding, snapshot, source);
 CREATE INDEX IF NOT EXISTS links_by_evidence ON links(evidence);
+
+CREATE TABLE IF NOT EXISTS documents(
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    digest TEXT UNIQUE NOT NULL,
+    created TEXT DEFAULT CURRENT_TIMESTAMP
+);

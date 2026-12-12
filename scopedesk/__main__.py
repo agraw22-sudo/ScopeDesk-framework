@@ -5,7 +5,7 @@ import sqlite3
 import re
 from pathlib import Path
 
-from . import advisor, history, inbox, plugins, review
+from . import advisor, context, history, inbox, plugins, review
 from .core import DEFAULT_MB, FIELDS, STATES, Workspace, label, read_json, require
 from .output import export
 from .rules import compare
@@ -247,9 +247,88 @@ class Console:
             item = number("Finding ID")
         show(review.check(self.w, item))
 
+    def add_document(self):
+        kind = ask("Document type (policy, workflow, roles, reference, openapi)").lower()
+        path = ask_path("Sanitized text, Markdown or OpenAPI JSON file")
+        content = context.read_document(kind, path)
+        title = ask("Short title") or path.stem
+        show({"title": title, "type": kind, "stored text": content})
+        confirm("Save this reference to the local workspace")
+        key = context.save(self.w, kind, title, content)
+        print(f"Reference D{key} is available. Use docs to find it.")
+
+    def documents(self):
+        term = ask("Search saved documents or Enter for the latest 100")
+        show(context.documents(self.w, term))
+        key = ask("Document number to read or Enter to return")
+        if key:
+            show(context.document(self.w, int(key)))
+
+    def select_docs(self):
+        available = context.documents(self.w)
+        if not available:
+            return []
+        show(available)
+        return [int(part) for part in ask("Document numbers separated by spaces, Enter for none").split()]
+
+    def request_assistance(self, task, data):
+        config = self.w.config("ai")
+        require(config, "Choose AI provider in menu 11 first")
+        packet = json.dumps(data, ensure_ascii=True)
+        print(packet)
+        show({"destination": config})
+        confirm("Send the displayed data to this provider")
+        answer = advisor.analyze(**config, task=task, packet=packet,
+                                 timeout=self.w.config("timeout", 30), retries=self.w.config("retries", 0))
+        with self.w.db:
+            self.w.event("requested " + task)
+        show({"unverified response": answer})
+        return answer
+
+    def chat(self, question=None):
+        require(self.w.config("ai"), "Choose AI provider in menu 11 first")
+        key = ask("Finding number or Enter for workspace counts only")
+        item = int(key) if key else None
+        ids = self.select_docs()
+        turns = []
+        while True:
+            question = question or ask("Ask about the selected material or Enter to leave")
+            if not question:
+                return
+            data = context.packet(self.w, question, ids, item, turns)
+            answer = self.request_assistance("chat", data)
+            context.check_citations(answer, data, required=False)
+            turns = (turns + [{"question": question, "answer": answer}])[-3:]
+            question = None
+
+    def draft_summary(self, item=None):
+        require(self.w.config("ai"), "Choose AI provider in menu 11 first")
+        if item is None:
+            item = number("Finding ID")
+        data = context.packet(self.w, "Draft an executive summary", self.select_docs(), item)
+        report = data["finding"]
+        require(report["evidence"] or data["documents"], "Attach evidence or select a reference first")
+        show({"current summary": report["summary"]})
+        answer = self.request_assistance("draft", data)
+        context.check_citations(answer, data)
+        confirm("Replace the summary and reset the decision to Hypothesis")
+        context.apply_summary(self.w, item, report, answer)
+        print(f"Updated finding {item}. Type check {item} to review it.")
+
+    def incomplete(self):
+        for row in self.w.db.execute("SELECT id FROM findings ORDER BY id"):
+            result = review.check(self.w, row[0])
+            if result["missing"] or result["review flags"]:
+                show(result)
+
     def command(self, text):
+        if text.lower().startswith("ask "):
+            self.chat(text[4:].strip())
+            return
         phrase = " ".join(text.lower().split())
         shortcuts = {
+            "add doc": self.add_document, "docs": self.documents, "chat": self.chat,
+            "summarize my workspace": self.dashboard, "show incomplete findings": self.incomplete,
             "import": self.import_report, "import folder": self.import_folder,
             "import reports": self.import_folder, "inbox": self.browse,
             "show inbox": self.browse, "notes": self.notes, "show findings": self.findings,
@@ -258,10 +337,10 @@ class Console:
         if phrase in shortcuts:
             shortcuts[phrase]()
             return
-        match = re.fullmatch(r"(check|review|export|show|notes for|ai review|validate) (?:finding |report )?([0-9]+)", phrase)
+        match = re.fullmatch(r"(draft|check|review|export|show|notes for|ai review|validate) (?:finding |report )?([0-9]+)", phrase)
         if match:
             action, key = match.groups()
-            handlers = {"check": self.check_draft, "review": self.check_draft,
+            handlers = {"draft": self.draft_summary, "check": self.check_draft, "review": self.check_draft,
                         "export": self.reports, "show": lambda item: show(self.w.report(item)),
                         "notes for": self.notes, "ai review": self.analysis, "validate": self.validate}
             item = int(key)
@@ -270,6 +349,7 @@ class Console:
             return
         if phrase not in ("help", "?"):
             print("Unknown command. Try one of these.")
+        print("add doc | docs | chat | ask <question> | draft 1 | show incomplete findings")
         print("show dashboard | show findings | import | import folder | inbox | practice")
         print("show finding 1 | check 1 | notes for 1 | ai review 1 | validate 1 | export 1")
 
@@ -286,7 +366,12 @@ class Console:
                    "Private notes and related findings": self.notes,
                    "Import a folder of reports": self.import_folder,
                    "Check a draft": self.check_draft,
-                   "Run a local practice review": lambda: show(review.practice())}
+                   "Run a local practice review": lambda: show(review.practice()),
+                   "Add reference document": self.add_document,
+                   "Search references": self.documents,
+                   "Ask about selected material": self.chat,
+                   "Draft executive summary": self.draft_summary,
+                   "Show incomplete findings": self.incomplete}
         while True:
             print("\nScopeDesk  |  " + ascii(str(self.path)))
             if not self.w.config("scope"):
@@ -303,7 +388,7 @@ class Console:
                 i = int(choice)
                 require(1 <= i <= len(actions),"Unknown selection")
                 list(actions.values())[i-1]()
-            except (ValueError,OSError,sqlite3.Error,TypeError,KeyError,IndexError,http.client.HTTPException,RecursionError) as exc:
+            except (ValueError,OverflowError,OSError,sqlite3.Error,TypeError,KeyError,IndexError,http.client.HTTPException,RecursionError) as exc:
                 print("Action failed:",ascii(str(exc))[:240])
             except KeyboardInterrupt:
                 print("\nAction cancelled.")

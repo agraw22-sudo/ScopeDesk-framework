@@ -1,16 +1,14 @@
-# ScopeDesk 0.1 verification record
+# What the tests cover
 
-Linux, CPython 3.12.16. All 12 unittest cases passed. A separate terminal exercise created a loopback fixture, imported its authorization and first HAR entry, associated the observer role, drafted a finding, compared the rule, recorded a false-positive decision and exported Markdown. A wheel built with setuptools was installed into a fresh virtual environment and launched from outside the source tree.
+Run these from the checkout with Python 3.10 or newer.
 
-| Benchmark measurement | Observed in one run |
-| --- | ---: |
-| Distinct labeled status-rule cases | 6 |
-| Comparisons, one worker | 6,000 |
-| Elapsed time | 0.030192 seconds |
-| Peak traced allocation during comparison | 1,593,686 bytes |
-| Correct status-rule decisions | 6,000 of 6,000 |
-| False discrepancies | 0 of 3,000 matching observations |
+```sh
+python -m unittest discover -s tests -v
+python benchmark.py
+```
 
-The only measured accuracy is agreement between a deterministic status comparator and six fixture labels. Discovery precision, recall, human validation accuracy, model accuracy, full-process memory and cloud latency are unmeasured. Windows and WSL runs, live provider authentication, provider-specific model compatibility and platform submission were not tested. The local advisor test used a protocol fixture without a language model.
+The tests start a server on the loopback interface, save one HTTP exchange, and check what survives an import and export. They also cover scope rules, duplicate entries, review decisions, stale edits and database rollback.
 
-To reproduce, run the test suite and benchmark commands in README.md. Runtime and memory measurements vary with host and interpreter.
+The AI tests use simulated replies. They check request formats, redirects and retries. Live model quality and provider credentials need a separate check.
+
+The benchmark repeats six examples 1,000 times. It measures how quickly the comparator can match HTTP codes to a role rule and how much Python memory it allocates. Its accuracy score applies only to those six examples. A rule match alone can't tell you whether someone saw data they shouldn't have seen.

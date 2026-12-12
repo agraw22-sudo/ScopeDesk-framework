@@ -4,3 +4,4 @@ cd "$(dirname "$0")"
 python3 -m venv .venv
 .venv/bin/python -m pip install .
 
+printf 'Start ScopeDesk with "%s/.venv/bin/python" -m scopedesk\n' "$PWD"

@@ -26,6 +26,24 @@ python3 -m scopedesk
 
 Type `q` to quit. Your work is saved in `~/.scopedesk/default`. Use `--workspace` to keep each project in a separate folder.
 
+## Give a draft some context
+
+Suppose you're writing up an observation from a test account. You have a short note about what the role can do and a copy of the API documentation. Save both once, then choose which ones to use each time you ask a question.
+
+1. Type `add doc`. For a first try, choose `openapi`, enter `examples/reference.json`, and accept the preview. ScopeDesk gives it an ID such as D1.
+2. Type `docs` to search by title, type or content. Use the number alone, such as `1`, when a prompt asks for a document number.
+3. Choose **AI provider** in the main menu. Type `ask What does the documentation say this service does?`. Leave the finding blank and select document 1. Check the outgoing text before typing YES. Ask a follow-up or press Enter to leave.
+4. With a saved finding, use `draft 1` to propose a new executive summary. Select a reference or use attached evidence. Check the wording and citations. Saving the replacement resets the finding to Hypothesis and clears its prior approval.
+
+Use `summarize my workspace` and `show incomplete findings` without an API key. The first displays counts. The second lists gaps and review flags. Free-form questions use `ask` or `chat` and a configured model.
+
+### What gets stored and sent
+
+- **policy**, **workflow**, **roles** and **reference** store the text you approve in the workspace database. Use sanitized UTF-8 text or Markdown up to 40,000 characters. Documents are searchable and deduplicated by type and content.
+- **openapi** accepts local OpenAPI 3.x or Swagger 2.0 JSON up to 2 MB. It keeps the title, specification version, method counts and up to 100 short operation summaries. It skips URLs, examples and schemas as separate fields and never follows references. Check the summary text itself for sensitive details.
+- Questions include workspace status counts, up to eight selected documents, your optional finding and the last three exchanges in that chat. The 48 KB limit applies to the encoded packet. Private notes stay local. Closing chat discards the conversation from ScopeDesk memory. Saved documents persist.
+- Drafts must cite an attached evidence ID such as `[E1]` when evidence is available, or a selected reference such as `[D1]` otherwise. ScopeDesk checks IDs. You still need to confirm that each source supports the wording.
+
 ## A quick tour
 
 Type `practice` at the main menu or run `py -3 -m scopedesk --practice` from PowerShell. On Linux use `python3 -m scopedesk --practice`. It takes a synthetic report through the importer and draft checks in a temporary workspace. Look for one group, one excluded entry and two review flags. The exercise cleans up after itself.

@@ -26,6 +26,27 @@ python3 -m scopedesk
 
 Type `q` to quit. Your work is saved in `~/.scopedesk/default`. Use `--workspace` to keep each project in a separate folder.
 
+## A quick tour
+
+Type `practice` at the main menu or run `py -3 -m scopedesk --practice` from PowerShell. On Linux use `python3 -m scopedesk --practice`. It takes a synthetic report through the importer and draft checks in a temporary workspace. Look for one group, one excluded entry and two review flags. The exercise cleans up after itself.
+
+You can use menu numbers or short phrases. Type `help` for the supported commands. Replace 1 with a finding ID from your workspace.
+
+| Command | What happens |
+| --- | --- |
+| `import folder` | Preview a directory of existing reports and approve them together |
+| `show findings` | List the drafts and their current decisions |
+| `show finding 1` | Read a draft with its attached evidence |
+| `check 1` | See missing fields, matching descriptions, similar titles and shared evidence |
+| `notes for 1` | Read private notes or add one |
+| `ai review 1` | Reuse a saved review or approve a new request |
+| `validate 1` | Record a human review decision |
+| `export 1` | Check the preview and approve a new Markdown, HTML or JSON file |
+
+The command parser accepts a fixed set of phrases. Checks run locally and leave your review decision alone. Similar titles can describe different issues. A missing field means the draft needs attention, even when the underlying observation is correct.
+
+Folder import reads XML and JSON files directly in the chosen directory. It skips symlinks, malformed files and identical copies. There is a limit of 100 eligible files and 64 MiB per folder, plus the per-file setting. Review the filenames and counts before you confirm. ScopeDesk writes the accepted summaries in one transaction, so a failed save can be retried without duplicating records.
+
 ## Try it with one request
 
 From the source folder, run `py -3 examples/lab.py first-run` on Windows or `python3 examples/lab.py first-run` on Linux. This starts a local server, reads its status once, and saves the response alongside a scope file and a role rule. Choose a fresh folder name if you've run it before.

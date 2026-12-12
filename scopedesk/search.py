@@ -31,6 +31,7 @@ def memory(workspace, query="", limit=100):
     require(len(query) <= 2000 and 1 <= limit <= 200, "Search limit exceeded")
     terms = shlex.split(query.casefold())
     sources = (
+        ("memory", "SELECT id,title,content AS text,created AS detail FROM memories"),
         ("document", "SELECT id,title,content AS text,kind AS detail FROM documents"),
         ("finding", "SELECT id,json_extract(data,'$.title') AS title,data AS text,status AS detail FROM findings"),
         ("note", "SELECT id,'Finding ' || finding AS title,text,source AS detail FROM notes"),
@@ -50,7 +51,7 @@ def memory(workspace, query="", limit=100):
 
 
 def read(workspace, kind, key):
-    tables = {"finding": "findings", "document": "documents", "note": "notes"}
+    tables = {"memory": "memories", "finding": "findings", "document": "documents", "note": "notes"}
     require(kind in tables, "Unknown record type")
     row = workspace.db.execute("SELECT * FROM " + tables[kind] + " WHERE id=?", (int(key),)).fetchone()
     require(row is not None, "Unknown record")

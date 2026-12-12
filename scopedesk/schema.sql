@@ -65,3 +65,21 @@ CREATE TABLE IF NOT EXISTS policy_sources(
     checked TEXT DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(kind, origin)
 );
+
+CREATE TABLE IF NOT EXISTS passage_vectors(
+    document INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    start INTEGER NOT NULL, model TEXT NOT NULL, digest TEXT NOT NULL, vector TEXT NOT NULL,
+    PRIMARY KEY(document,start,model)
+);
+CREATE TABLE IF NOT EXISTS ai_runs(
+    id INTEGER PRIMARY KEY, created TEXT DEFAULT CURRENT_TIMESTAMP,
+    provider TEXT NOT NULL, model TEXT NOT NULL, task TEXT NOT NULL,
+    elapsed_ms INTEGER NOT NULL, prompt_tokens INTEGER, completion_tokens INTEGER,
+    cost_usd REAL, fallbacks INTEGER NOT NULL, citations TEXT,
+    rating INTEGER CHECK(rating IN (0,1)), confidence INTEGER CHECK(confidence BETWEEN 0 AND 100)
+);
+
+CREATE TABLE IF NOT EXISTS memories(
+    id INTEGER PRIMARY KEY, created TEXT DEFAULT CURRENT_TIMESTAMP,
+    title TEXT NOT NULL, content TEXT NOT NULL
+);

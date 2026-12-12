@@ -1,4 +1,6 @@
 import argparse
+import time
+from . import retrieval, usage
 from getpass import getpass
 import http.client
 import json
@@ -178,9 +180,12 @@ class Console:
         print(packet)
         show({"approved destinations in order": configurations})
         confirm("I am permitted to send this exact packet to each listed destination if needed")
+        start = time.monotonic()
         answer, actual, failures = advisor.routed(configurations, task=task, packet=packet,
             timeout=self.w.config("timeout", 30), retries=self.w.config("retries", 0))
         self.last_provider = actual
+        self.run_id = usage.record(self.w, actual, answer, task, time.monotonic()-start, len(failures))
+        show({"usage record": self.run_id})
         show({"response provider": actual, "earlier connection failures": failures})
         return answer
 
@@ -500,7 +505,11 @@ class Console:
             return
         pending = ResearchDesk(self).run()
         if pending:
-            self.command(pending)
+            try:
+                self.command(pending)
+            except (ValueError, OSError, sqlite3.Error, OverflowError, KeyError, TypeError,
+                    IndexError, http.client.HTTPException, RecursionError) as exc:
+                print("Action failed:", ascii(str(exc))[:240])
 
     def calculator(self):
         show(desk.cvss_score(ask("CVSS 3.1 vector")))
@@ -512,7 +521,62 @@ class Console:
         self.w.setting("save_chats", enabled)
         print("Chat saving", "enabled" if enabled else "disabled")
 
+    def index_docs(self):
+        from itertools import islice
+        records = list(islice(retrieval.passages(self.w), 2001))
+        require(len(records) <= 2000, "This local index supports up to 2,000 passages")
+        require(records, "Add a reference or subscribe to a policy first")
+        model = label(ask("Installed Ollama embedding model"))
+        show({"model": model, "passages": len(records), "documents":
+              sorted({p["source"].split("@")[0] for p in records})})
+        confirm("Send these reference texts to Ollama on 127.0.0.1:11434 and replace this workspace index")
+        show({"indexed passages": retrieval.index(self.w, model, records)})
+
+    def retrieve(self, mode, question):
+        semantic = mode in ("semantic", "rag semantic")
+        if semantic:
+            print("Embedding the question with Ollama on 127.0.0.1:11434.")
+        records = retrieval.lookup(self.w, question, semantic)
+        if mode in ("find", "semantic"):
+            show(records)
+            return
+        require(records, "No matching references. Nothing sent.")
+        packet = json.dumps({"question": question, "passages": records}, ensure_ascii=True)
+        answer = self.route(packet, "sources")
+        try:
+            result = retrieval.audit(answer, records)
+        except ValueError:
+            result = {"status": "Inconclusive", "reason": "Invalid response format. No claims displayed."}
+        with self.w.db:
+            self.w.db.execute("UPDATE ai_runs SET citations=? WHERE id=?",
+                              (result["status"], self.run_id))
+        show(result)
+
+    def set_rates(self):
+        config = self.w.config("ai_fallback", []) if ask("Price fallback instead of primary? [y/N]").lower() == "y" else [self.w.config("ai")]
+        require(config and config[0], "Configure the model first")
+        show(config[0])
+        usage.prices(self.w, config[0], float(ask("Input USD per million tokens")),
+                     float(ask("Output USD per million tokens")))
+
     def command(self, text):
+        for mode in ("rag semantic", "semantic", "find", "rag"):
+            if text.lower().startswith(mode + " "):
+                self.retrieve(mode, text[len(mode)+1:].strip())
+                return
+        if text.lower().startswith("rate "):
+            key = int(text[5:])
+            confidence = number("Your confidence before checking the answer (0–100)")
+            verdict = ask("After checking sources, is the answer supported? yes/no").lower()
+            usage.rate(self.w, key, confidence, verdict)
+            return
+        if text.lower().startswith("remember "):
+            title = label(text[9:])
+            content = label(ask("Private workspace memory (local search only)"))
+            with self.w.db:
+                key = self.w.db.execute("INSERT INTO memories(title,content) VALUES(?,?)", (title,content)).lastrowid
+                self.w.event("saved workspace memory",key)
+            return
         for prefix, function in (("search ", search.evidence), ("recall ", search.memory)):
             if text.casefold().startswith(prefix):
                 show(function(self.w, text[len(prefix):]))
@@ -527,6 +591,9 @@ class Console:
             return
         phrase = " ".join(text.lower().split())
         shortcuts = {
+            "usage": lambda: show(self.rows("SELECT * FROM ai_runs ORDER BY id DESC LIMIT 100")),
+            "models": lambda: show(usage.comparison(self.w)),
+            "prices": self.set_rates, "index docs": self.index_docs,
             "tui": self.tui, "doctor": lambda: show(diagnostics.check()), "ai fallback": self.fallback,
             "policy add": self.add_policy, "policy sync": self.sync_policy, "policy watch": self.watch_policy,
             "policies": lambda: show(integrations.policies(self.w)), "github": self.github,
@@ -558,6 +625,8 @@ class Console:
             return
         if phrase not in ("help", "?"):
             print("Unknown command. Try one of these.")
+        print("remember <title> | find <words> | index docs | semantic <question> | rag <question> | rag semantic <question>")
+        print("usage | models | prices | rate 1")
         print("dashboard | write report 1 | ollama | chats | save chats | vault | cvss | process | queue folder | jobs")
         print("add doc | docs | chat | ask <question> | draft 1 | show incomplete findings")
         print("show dashboard | show findings | import | import folder | inbox | practice")

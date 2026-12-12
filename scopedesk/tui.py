@@ -7,7 +7,7 @@ from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import Button, DataTable, Footer, Header, Input, Static
 
-from . import __version__, context, desk, diagnostics, search
+from . import __version__, usage, context, desk, diagnostics, search
 
 
 def plain(value):
@@ -35,7 +35,7 @@ class ResearchDesk(App):
     BINDINGS = [("q", "quit", "Back to console"), ("ctrl+f", "focus_search", "Search"),
                 ("ctrl+r", "refresh", "Refresh"), ("escape", "quit", "Console")]
     VIEWS = ("Dashboard", "Evidence", "Findings", "References", "Memory", "Jobs", "Activity",
-             "Program", "Accounts", "Providers", "Policies", "Plugins", "Settings", "Diagnostics")
+             "Program", "Accounts", "Providers", "Policies", "Plugins", "Settings", "Diagnostics", "AI usage", "Models", "Passages")
 
     def __init__(self, console):
         super().__init__()
@@ -54,7 +54,7 @@ class ResearchDesk(App):
                 yield DataTable(id="records", cursor_type="row", zebra_stripes=True)
                 with VerticalScroll(id="details"):
                     yield Static("Select a row to read its details.", id="detail-text", markup=False)
-                yield Static("Use :edit, :capture, :provider, :validate 1 or :export 1 to open a console action.", id="hint", markup=False)
+                yield Static("Try :rag <question>, :index docs, :remember <title> or :help. Esc returns to the console.", id="hint", markup=False)
         yield Footer()
 
     def on_mount(self):
@@ -97,7 +97,17 @@ class ResearchDesk(App):
         table.add_columns("ID", "Record", "Details")
         self.records = []
         try:
-            if self.view == "Evidence":
+            if self.view == "AI usage":
+                records = self.controller.rows("SELECT * FROM ai_runs ORDER BY id DESC LIMIT 100")
+                rows = [(r["id"], r["model"], r["task"] + " / " + str(r["elapsed_ms"]) + " ms") for r in records]
+            elif self.view == "Models":
+                records = usage.comparison(workspace)
+                rows = [(i+1, r["model"], f"{r['task']} / {r['replies']} replies") for i,r in enumerate(records)]
+            elif self.view == "Passages":
+                from .retrieval import lookup
+                records = lookup(workspace, query, limit=20) if query.strip() else []
+                rows = [(r["source"], r["title"], r["text"][:70]) for r in records]
+            elif self.view == "Evidence":
                 records = search.evidence(workspace, query)
                 rows = [(r["id"], r["method"] + " " + r["url"], f"{r['status']}  {r['role']}") for r in records]
             elif self.view == "Memory":

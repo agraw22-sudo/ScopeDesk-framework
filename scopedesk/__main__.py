@@ -4,7 +4,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from . import advisor, plugins
+from . import advisor, history, inbox, plugins
 from .core import DEFAULT_MB, FIELDS, STATES, Workspace, label, read_json, require
 from .output import export
 from .rules import compare
@@ -141,7 +141,14 @@ class Console:
         config = self.w.config("ai")
         require(config,"Configure a provider first")
         item = number("Finding ID")
-        packet = json.dumps(self.w.report(item),ensure_ascii=True,indent=2)
+        report = self.w.report(item)
+        source = "AI / " + json.dumps(config, sort_keys=True)
+        saved = history.history(self.w, item, report, source)
+        if saved:
+            show({"saved unverified review": saved[0]["text"]})
+            if ask("Request a fresh review? [y/N]").lower() != "y":
+                return
+        packet = json.dumps(report, ensure_ascii=True, indent=2)
         print(packet)
         print("Destination:",config["provider"]," Model:",ascii(config["model"]))
         confirm("I am permitted to send this exact packet to this provider")
@@ -150,6 +157,52 @@ class Console:
         show({"unverified model notes":result})
         with self.w.db:
             self.w.event("requested AI review",item)
+
+        if ask("Save this unverified reply privately in this workspace? [y/N]").lower() == "y":
+            history.remember(self.w, item, report, source, result)
+
+    def notes(self):
+        self.findings()
+        item = number("Finding ID")
+        report = self.w.report(item)
+        show({"shared evidence": history.related(self.w, item),
+              "private notes (1 = current version)": history.history(self.w, item, report)})
+        note = ask("Private note or Enter to return")
+        if note:
+            history.remember(self.w, item, report, "Researcher", note)
+
+    def import_report(self):
+        batch = inbox.preview(self.w, ask_path("Burp issues XML or ZAP JSON path"))
+        print(f"{sum(batch.counts.values())} entries in {len(batch.counts)} groups. "
+              f"Skipped {batch.skipped} outside the exact URL list.")
+        if not batch.counts:
+            return
+        show(list(batch.counts)[:5])
+        confirm("Save summary metadata only from this approved report")
+        added = inbox.commit(self.w, batch)
+        print(f"Added {added} new groups. Open Report inbox to review.")
+
+    def browse(self):
+        term = ask("Search by title, URL, source or rule ID. Enter shows all")
+        offset = 0
+        while True:
+            rows = inbox.page(self.w, term, offset)
+            if not rows:
+                print("No more matches.")
+                return
+            show(rows)
+            choice = ask("ID to start a draft, n for next page, or Enter to return")
+            if not choice:
+                return
+            if choice.lower() == "n":
+                offset += len(rows)
+                continue
+            data = inbox.draft(self.w, int(choice))
+            show(data)
+            confirm("Create a hypothesis from this summary")
+            item = self.w.save(data, [])
+            print(f"Created finding {item}. Open Report editor to attach evidence.")
+            return
 
     def settings(self):
         for key,default,lo,hi in (("workers",1,1,8),("mb",DEFAULT_MB,1,32),("timeout",30,1,120),("retries",0,0,2)):
@@ -178,7 +231,10 @@ class Console:
                    "Validation queue":self.validate,"Export report":self.reports,"AI provider":self.provider,
                    "AI review":self.analysis,"Comparison and plugins":self.plugin,"Settings":self.settings,
                    "Compare documented role rules":self.rules,
-                   "Activity log":lambda:show(self.rows("select * from events order by id desc limit 100"))}
+                   "Activity log":lambda:show(self.rows("select * from events order by id desc limit 100")),
+                   "Import existing report": self.import_report,
+                   "Report inbox": self.browse,
+                   "Private notes and related findings": self.notes}
         while True:
             print("\nScopeDesk  |  " + ascii(str(self.path)))
             if not self.w.config("scope"):
@@ -186,7 +242,11 @@ class Console:
             for i,name in enumerate(actions,1):
                 print(f"{i:2}  {name}")
             try:
-                choice = ask("Select number or q")
+                choice = ask("Number, import, inbox, notes, or q").lower()
+                shortcuts = {"import": self.import_report, "inbox": self.browse, "notes": self.notes}
+                if choice in shortcuts:
+                    shortcuts[choice]()
+                    continue
                 if choice.lower()=="q":
                     return
                 i = int(choice)

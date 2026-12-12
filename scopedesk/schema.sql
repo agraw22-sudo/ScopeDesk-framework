@@ -6,3 +6,30 @@ CREATE TABLE IF NOT EXISTS findings(id INTEGER PRIMARY KEY, data TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS links(finding INTEGER REFERENCES findings, evidence INTEGER REFERENCES evidence, PRIMARY KEY(finding,evidence));
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, at TEXT DEFAULT CURRENT_TIMESTAMP, action TEXT NOT NULL, object_id INTEGER);
 
+
+CREATE TABLE IF NOT EXISTS inbox(
+    id INTEGER PRIMARY KEY,
+    source TEXT NOT NULL,
+    rule TEXT NOT NULL,
+    title TEXT NOT NULL,
+    asset TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    UNIQUE(source, rule, title, asset, severity)
+);
+CREATE TABLE IF NOT EXISTS imports(
+    digest TEXT NOT NULL,
+    issue INTEGER REFERENCES inbox(id),
+    occurrences INTEGER NOT NULL,
+    PRIMARY KEY(digest, issue)
+);
+CREATE INDEX IF NOT EXISTS imports_by_issue ON imports(issue);
+CREATE TABLE IF NOT EXISTS notes(
+    id INTEGER PRIMARY KEY,
+    finding INTEGER NOT NULL REFERENCES findings(id),
+    created TEXT DEFAULT CURRENT_TIMESTAMP,
+    source TEXT NOT NULL,
+    snapshot TEXT NOT NULL,
+    text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS notes_by_finding ON notes(finding, snapshot, source);
+CREATE INDEX IF NOT EXISTS links_by_evidence ON links(evidence);

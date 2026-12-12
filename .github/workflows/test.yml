@@ -32,7 +32,7 @@ jobs:
       - name: Check portable runtime
         shell: pwsh
         run: |
-          Expand-Archive dist/ScopeDesk-0.6-Windows.zip -DestinationPath portable
+          Expand-Archive dist/ScopeDesk-0.7-Windows.zip -DestinationPath portable
           & ./portable/ScopeDesk/ScopeDesk.exe --version
           if ($LASTEXITCODE -ne 0) { throw 'Portable version check failed' }
           & ./portable/ScopeDesk/ScopeDesk.exe --practice
@@ -41,5 +41,5 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Portable dependency check failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: ScopeDesk-0.6-Windows
-          path: dist/ScopeDesk-0.6-Windows.zip
+          name: ScopeDesk-0.7-Windows
+          path: dist/ScopeDesk-0.7-Windows.zip

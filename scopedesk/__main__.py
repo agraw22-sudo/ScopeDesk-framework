@@ -1,11 +1,13 @@
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from getpass import getpass
 import http.client
 import json
 import sqlite3
 import re
 from pathlib import Path
 
-from . import advisor, context, history, inbox, plugins, review
+from . import advisor, context, desk, history, inbox, plugins, review
 from .core import DEFAULT_MB, FIELDS, STATES, Workspace, label, read_json, require
 from .output import export
 from .rules import compare
@@ -36,19 +38,25 @@ def confirm(prompt):
     return True
 
 
+def open_workspace(path):
+    password = getpass("Vault passphrase: ") if (path / "scope.vault").exists() else None
+    return Workspace(path, password)
+
+
 class Console:
     def __init__(self,path):
         self.path = Path(path).expanduser().absolute()
-        self.w = Workspace(self.path)
+        self.w = open_workspace(self.path)
+        self.pool = ThreadPoolExecutor(max_workers=1)
+        self.job = None
 
     def rows(self,sql):
         return [dict(r) for r in self.w.db.execute(sql)]
 
     def dashboard(self):
-        show({"workspace":str(self.path),"program":(self.w.config("scope") or {}).get("program"),
-              "sessions":self.rows("select count(*) as count from sessions")[0]["count"],
-              "evidence":self.rows("select count(*) as count from evidence")[0]["count"],
-              "findings":self.rows("select status,count(*) as count from findings group by status")})
+        show({"workspace": str(self.path), "program": (self.w.config("scope") or {}).get("program"),
+              "encrypted": (self.path / "scope.vault").exists(),
+              "save chats": self.w.config("save_chats", False), **desk.metrics(self.w)})
 
     def scope(self):
         current = self.w.config("scope")
@@ -62,7 +70,8 @@ class Console:
 
     def workspace(self):
         path = ask_path("Workspace directory")
-        new = Workspace(path)
+        require(self.job is None, "Collect jobs before switching workspaces")
+        new = open_workspace(path)
         self.w.db.close()
         self.path,self.w = path,new
 
@@ -128,7 +137,7 @@ class Console:
         r = self.w.report(item)
         show(r)
         confirm("I reviewed this version for accuracy and sensitive data")
-        export(r,ask_path("New output file (.md, .json or .html)"))
+        export(r,ask_path("New output file (.md, .json, .html or .pdf)"))
         with self.w.db:
             self.w.event("exported report",item)
 
@@ -234,6 +243,9 @@ class Console:
     def import_folder(self, directory=None):
         directory = directory or ask_path("Folder of existing XML and JSON reports")
         results, batches = review.folder_preview(self.w, directory)
+        self.approve_batch(results, batches)
+
+    def approve_batch(self, results, batches):
         show(results)
         if not batches:
             print("No new reports to save.")
@@ -285,12 +297,16 @@ class Console:
         show({"unverified response": answer})
         return answer
 
-    def chat(self, question=None):
+    def chat(self, question=None, previous=None):
         require(self.w.config("ai"), "Choose AI provider in menu 11 first")
-        key = ask("Finding number or Enter for workspace counts only")
-        item = int(key) if key else None
-        ids = self.select_docs()
-        turns = []
+        if previous is None:
+            key = ask("Finding number or Enter for workspace counts only")
+            item = int(key) if key else None
+            ids = self.select_docs()
+            turns = []
+        else:
+            item, ids, turns = previous
+        thread_id = None
         while True:
             question = question or ask("Ask about the selected material or Enter to leave")
             if not question:
@@ -298,7 +314,14 @@ class Console:
             data = context.packet(self.w, question, ids, item, turns)
             answer = self.request_assistance("chat", data)
             context.check_citations(answer, data, required=False)
-            turns = (turns + [{"question": question, "answer": answer}])[-3:]
+            turns.append({"question": question, "answer": answer})
+            if self.w.config("save_chats", False):
+                if thread_id is None:
+                    thread_id = desk.save_chat(self.w, item, ids, self.w.config("ai"), turns)
+                else:
+                    with self.w.db:
+                        self.w.db.execute("UPDATE conversations SET turns=? WHERE id=?",
+                                          (json.dumps(turns), thread_id))
             question = None
 
     def draft_summary(self, item=None):
@@ -321,12 +344,105 @@ class Console:
             if result["missing"] or result["review flags"]:
                 show(result)
 
+    def vault_copy(self):
+        require(self.job is None, "Collect jobs before switching workspaces")
+        from .vault import Vault
+        destination = ask_path("New folder for encrypted copy").absolute()
+        require(not destination.exists(), "Choose a new folder")
+        password = getpass("New passphrase (12+ characters): ")
+        require(len(password) >= 12 and password == getpass("Repeat passphrase: "), "Check your passphrase")
+        destination.mkdir(mode=0o700, parents=True)
+        Vault(destination, password, source=self.w.db).close()
+        copy = Workspace(destination, password)
+        require(copy.db.execute("PRAGMA integrity_check").fetchone()[0] == "ok", "Vault verification failed")
+        self.w.db.close()
+        self.path, self.w = destination, copy
+        print("Opened encrypted copy. The previous workspace and exported reports stay in their original format.")
+
+    def conversations(self):
+        show(self.rows("SELECT id,created,provider,finding FROM conversations ORDER BY id DESC LIMIT 100"))
+        key = ask("Conversation ID or Enter to return")
+        if not key:
+            return
+        row = self.w.db.execute("SELECT * FROM conversations WHERE id=?", (int(key),)).fetchone()
+        require(row, "Unknown conversation")
+        turns = json.loads(row["turns"])
+        show(turns)
+        if ask("Resume with the current provider and latest finding? [y/N]").lower() == "y":
+            self.chat(previous=(row["finding"], json.loads(row["documents"]), turns))
+
+    def full_report(self, item=None):
+        if item is None:
+            item = number("Finding ID")
+        data = context.packet(self.w, "Edit the existing report", self.select_docs(), item)
+        report = data["finding"]
+        require(report["evidence"] or data["documents"], "Attach evidence or a document first")
+        data["fields"] = list(FIELDS)
+        proposal = desk.proposed_report(self.request_assistance("report", data), data)
+        changes = {k: {"before": report[k], "after": v} for k, v in proposal.items() if v != report[k]}
+        if not changes:
+            print("No edits proposed.")
+            return
+        show(changes)
+        confirm("Apply these edits and reset the decision to Hypothesis")
+        self.w.save(proposal, [e["id"] for e in report["evidence"]], item, snapshot=report)
+
+    def ollama(self):
+        names = desk.ollama_models()
+        require(names, "No models installed in the local Ollama service")
+        show(dict(enumerate(names, 1)))
+        key = number("Choose a local model number")
+        require(1 <= key <= len(names), "Unknown model")
+        self.w.setting("ai", {"provider": "Local", "port": 11434, "model": names[key-1]})
+        print("Local model selected.")
+
+    def queue_folder(self):
+        require(self.job is None, "Collect the previous job first")
+        scope = self.w.config("scope")
+        require(scope, "Set up program scope first")
+        path = ask_path("Directory of existing reports").absolute()
+        digests = [(row[0],) for row in self.w.db.execute("SELECT DISTINCT digest FROM imports")]
+        self.job = self.pool.submit(desk.prepare_folder, path, scope, self.w.config("mb", DEFAULT_MB), digests)
+        print("Preparing import. Type jobs to review and approve it.")
+
+    def background(self):
+        require(self.job is None, "Use jobs to collect the previous result first")
+        rows = [tuple(r) for r in self.w.db.execute("SELECT status,body_bytes FROM evidence")]
+        self.job = self.pool.submit(desk.evidence_summary, rows)
+        print("Processing saved evidence. Type jobs for results.")
+
+    def jobs(self):
+        if self.job is None:
+            print("No pending work.")
+        elif self.job.done():
+            job, self.job = self.job, None
+            result = job.result()
+            if isinstance(result, tuple):
+                self.approve_batch(*result)
+            else:
+                show(result)
+        else:
+            print("Still processing. Type jobs again later.")
+
+    def calculator(self):
+        show(desk.cvss_score(ask("CVSS 3.1 vector")))
+
+    def toggle_history(self):
+        enabled = not self.w.config("save_chats", False)
+        if enabled:
+            confirm("Store future chat questions and answers in this workspace")
+        self.w.setting("save_chats", enabled)
+        print("Chat saving", "enabled" if enabled else "disabled")
+
     def command(self, text):
         if text.lower().startswith("ask "):
             self.chat(text[4:].strip())
             return
         phrase = " ".join(text.lower().split())
         shortcuts = {
+            "dashboard": self.dashboard, "ollama": self.ollama, "chats": self.conversations,
+            "save chats": self.toggle_history, "vault": self.vault_copy, "cvss": self.calculator,
+            "process": self.background, "jobs": self.jobs, "queue folder": self.queue_folder,
             "add doc": self.add_document, "docs": self.documents, "chat": self.chat,
             "summarize my workspace": self.dashboard, "show incomplete findings": self.incomplete,
             "import": self.import_report, "import folder": self.import_folder,
@@ -337,10 +453,10 @@ class Console:
         if phrase in shortcuts:
             shortcuts[phrase]()
             return
-        match = re.fullmatch(r"(draft|check|review|export|show|notes for|ai review|validate) (?:finding |report )?([0-9]+)", phrase)
+        match = re.fullmatch(r"(write report|draft|check|review|export|show|notes for|ai review|validate) (?:finding |report )?([0-9]+)", phrase)
         if match:
             action, key = match.groups()
-            handlers = {"draft": self.draft_summary, "check": self.check_draft, "review": self.check_draft,
+            handlers = {"write report": self.full_report, "draft": self.draft_summary, "check": self.check_draft, "review": self.check_draft,
                         "export": self.reports, "show": lambda item: show(self.w.report(item)),
                         "notes for": self.notes, "ai review": self.analysis, "validate": self.validate}
             item = int(key)
@@ -349,6 +465,7 @@ class Console:
             return
         if phrase not in ("help", "?"):
             print("Unknown command. Try one of these.")
+        print("dashboard | write report 1 | ollama | chats | save chats | vault | cvss | process | queue folder | jobs")
         print("add doc | docs | chat | ask <question> | draft 1 | show incomplete findings")
         print("show dashboard | show findings | import | import folder | inbox | practice")
         print("show finding 1 | check 1 | notes for 1 | ai review 1 | validate 1 | export 1")
@@ -371,13 +488,16 @@ class Console:
                    "Search references": self.documents,
                    "Ask about selected material": self.chat,
                    "Draft executive summary": self.draft_summary,
-                   "Show incomplete findings": self.incomplete}
+                   "Show incomplete findings": self.incomplete,
+                   "Draft full report": self.full_report, "CVSS 3.1": self.calculator,
+                   "Detect Ollama models": self.ollama, "Saved chats": self.conversations,
+                   "Toggle chat saving": self.toggle_history, "Encrypted copy": self.vault_copy,
+                   "Process saved evidence": self.background, "Job results": self.jobs,
+                   "Queue report folder": self.queue_folder}
         while True:
-            print("\nScopeDesk  |  " + ascii(str(self.path)))
+            desk.menu(actions, self.path, self.w, self.job)
             if not self.w.config("scope"):
-                print("New workspace. Choose 2 to load your scope file or 3 to open another workspace.")
-            for i,name in enumerate(actions,1):
-                print(f"{i:2}  {name}")
+                print("New workspace. Choose 2 to load scope or 3 to open another workspace.")
             try:
                 choice = ask("Number, command, help or q")
                 if choice.lower() in ("q", "quit", "exit"):
@@ -407,10 +527,11 @@ def main():
         try:
             app.loop()
         finally:
+            app.pool.shutdown(wait=True)
             app.w.db.close()
     except (EOFError,KeyboardInterrupt):
         pass
-    except (OSError,sqlite3.Error) as exc:
+    except (ValueError,OSError,sqlite3.Error) as exc:
         parser.exit(1,"Workspace error: " + ascii(str(exc)) + "\n")
 
 

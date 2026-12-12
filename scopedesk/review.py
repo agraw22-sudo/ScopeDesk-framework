@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import history, inbox
+from . import history, inbox, desk
 from .core import FIELDS, Workspace, require
 
 
@@ -24,7 +24,7 @@ def check(workspace, item):
         SELECT id FROM findings WHERE id<>? AND
         lower(trim(json_extract(data, '$.title')))=lower(trim(?)) LIMIT 10
         """, (item, report["title"])).fetchall()
-    return {"finding": item, "status": report["status"], "missing": missing,
+    return {"completeness / 100": desk.quality(report), "finding": item, "status": report["status"], "missing": missing,
             "review flags": warnings, "shared evidence": related,
             "similar titles": [row[0] for row in same_title]}
 

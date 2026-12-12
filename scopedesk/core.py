@@ -62,13 +62,19 @@ def body_metadata(response, key):
 
 
 class Workspace:
-    def __init__(self, directory):
+    def __init__(self, directory, password=None):
         folder = Path(directory)
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         path = folder / "scope.sqlite3"
-        if not path.exists():
-            os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
-        self.db = sqlite3.connect(path)
+        if (folder / "scope.vault").exists():
+            from .vault import Vault
+            require(password, "This workspace requires a passphrase")
+            self.db = Vault(folder, password)
+        else:
+            require(password is None, "No encrypted workspace found")
+            if not path.exists():
+                os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
+            self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(files("scopedesk").joinpath("schema.sql").read_text(encoding="utf-8"))
 

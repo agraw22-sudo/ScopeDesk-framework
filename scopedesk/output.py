@@ -15,7 +15,7 @@ def render(report, fmt):
                 + "".join(f"<section><h2>{html.escape(k.title())}</h2><pre>{html.escape(display(v))}</pre></section>"
                           for k,v in report.items()) + '</html>')
     if fmt != "md":
-        raise ValueError("Choose .md, .json or .html")
+        raise ValueError("Choose .md, .json, .html or .pdf")
     return "\n\n".join("## " + k.title() + "\n\n" + "\n".join("    " + line for line in display(v).split("\n"))
                         for k,v in report.items()) + "\n"
 
@@ -26,7 +26,42 @@ def display(value):
 
 def export(report, path):
     dest = Path(path)
+    if dest.suffix.lower() == ".pdf":
+        output = pdf_bytes(report)
+        with dest.open("xb") as stream:
+            stream.write(output)
+        return
     content = render(report,dest.suffix[1:].lower())
     with dest.open("x",encoding="utf-8") as stream:
         stream.write(content)
 
+
+
+def pdf_bytes(report):
+    from io import BytesIO
+    try:
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+    except ImportError as exc:
+        raise ValueError("Install the full extra to export PDF") from exc
+    stream = BytesIO()
+    styles = getSampleStyleSheet()
+    document = SimpleDocTemplate(stream, pagesize=A4, title=report["title"],
+                                 leftMargin=48, rightMargin=48, topMargin=55, bottomMargin=55)
+    story = [Paragraph(html.escape(report["title"]), styles["Title"])]
+    for key, value in report.items():
+        if key == "title":
+            continue
+        story.append(Paragraph(html.escape(key.title()), styles["Heading2"]))
+        for line in display(value).splitlines():
+            story.append(Paragraph(html.escape(line), styles["BodyText"]))
+        story.append(Spacer(1, 5))
+
+    def footer(canvas, doc):
+        canvas.setFont("Helvetica", 9)
+        canvas.drawString(48, 28, "ScopeDesk  /  " + report["status"])
+        canvas.drawRightString(A4[0] - 48, 28, str(doc.page))
+
+    document.build(story, onFirstPage=footer, onLaterPages=footer)
+    return stream.getvalue()

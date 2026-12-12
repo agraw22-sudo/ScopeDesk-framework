@@ -42,3 +42,12 @@ CREATE TABLE IF NOT EXISTS documents(
     digest TEXT UNIQUE NOT NULL,
     created TEXT DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS conversations(
+    id INTEGER PRIMARY KEY,
+    created TEXT DEFAULT CURRENT_TIMESTAMP,
+    finding INTEGER REFERENCES findings(id),
+    documents TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    turns TEXT NOT NULL
+);

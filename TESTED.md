@@ -1,3 +1,9 @@
+# Verification notes for 0.8
+
+The full Linux Python 3.12 suite passed 76 tests locally. New coverage includes concurrent editing, preserving stale drafts, backup corruption, vault passphrases, job restart, metadata comparisons and keyboard navigation through the Textual editor. Version checks and Windows Credential Manager calls use simulated responses. The tests use synthetic data and disposable folders.
+
+GitHub Actions runs the suite on Windows and Ubuntu with Python 3.10 and 3.12. Python 3.10 skips both vault tests. The portable build checks the executable, imports the UI and Windows adapter, and runs practice and diagnostics. See [Actions](https://github.com/agraw22-sudo/ScopeDesk-framework/actions) for results. Manual rendering, desktop installation and saving a key to a real Windows account need separate checks.
+
 # Verification notes for 0.7
 
 The full Linux Python 3.12 suite passed 65 tests. Ten new tests cover persistence and private memory exclusion, current policy selection, semantic ranking with deterministic vectors, index refresh and failure recovery, the loopback embedding request, incorrect quotes, declined requests, malformed model output, token counts, pricing and reviewer calibration.

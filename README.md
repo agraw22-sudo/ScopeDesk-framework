@@ -2,7 +2,38 @@
 
 Keep captures, test-account roles and report drafts in one research workspace. ScopeDesk helps you compare recorded behavior, check the evidence behind a finding and prepare a report you can stand behind.
 
-## What's new in 0.7
+## What's new in 0.8
+
+Write and recover a report without leaving the full-screen workspace. Use the full install below, then start with `--tui`. Existing workspaces gain recovery and job tables on first open.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+P | Search commands, open a view or start a console workflow |
+| Ctrl+N | Start a report or reopen the unsaved new report |
+| Ctrl+E | Edit the selected row in Findings or Recovery |
+| Tab / Shift+Tab | Move between fields in the editor |
+| Ctrl+S | Save the report, attach the listed evidence IDs and reset its status to Hypothesis |
+| Esc in the editor | Keep a recovery copy and return to the workspace |
+| Ctrl+D | Compare two saved evidence IDs. Selecting an Evidence row fills the first ID. |
+| F6 | Cycle and save a workspace theme (dark, light, Nord or Dracula) |
+
+The comparison shows recorded metadata side by side. Unknown means a value was missing. A difference needs interpretation. The table scrolls horizontally for long URLs and fingerprints.
+
+### Recover work and make backups
+
+The editor checks for changes every two seconds and on Escape. A sudden exit can lose edits since the last successful checkpoint. Recovery holds one new draft and one draft per existing finding. The app rejects stale edits if another editor saved a newer version. Use **Discard edits** twice to remove the recovery copy. The console command `recovery` lists draft slots, with slot zero reserved for a new report.
+
+Type `backup` at the console and choose a **new directory**. The snapshot includes saved records, draft recovery copies, job instructions and settings. An encrypted workspace produces an encrypted snapshot. Export files, original captures and system credentials are separate. Keep backup folders unchanged and separate from live workspaces.
+
+Use `restore` with your own trusted backup and a new workspace path. ScopeDesk checks the checksum and database integrity, and asks for the passphrase for encrypted backups. Checksums catch corruption but cannot establish who made a backup. Open the restored folder with Workspace or `--workspace`. The current workspace stays open until you switch.
+
+### Desktop options
+
+- `updates` contacts the project's public GitHub file to compare the version on main with the installed version. Installation stays manual.
+- `store key` stores or replaces one cloud AI provider key in Windows Credential Manager under `ScopeDesk/AI/<provider>`. It is shared across this user's ScopeDesk workspaces. Environment variables take priority. Remove the saved entry in Windows Credential Manager. The app never includes it in backups.
+- `jobs` shows interrupted tasks. Use `resume 1` to rerun a saved task on the latest local files or `cancel 1` to remove it. A pending folder job stores the directory path. You can still review the import before saving records.
+
+## Research memory and cited answers
 
 You can now ask a question across saved references without picking document IDs first. Start with a sanitized workflow file under `add doc`. At the console, try the following.
 
@@ -61,13 +92,13 @@ The numbered menu still runs with the standard library alone. Start it with `pyt
 
 ### Portable Windows package
 
-`tools/build_windows.py` builds `dist/ScopeDesk-0.7-Windows.zip` with an unsigned x64 launcher, Python 3.12.10 and Windows dependency wheels. Extract the whole ZIP and open `ScopeDesk.exe` or `Start.cmd`. Keep the runtime files beside the launcher. The portable app opens the full-screen interface by default.
+`tools/build_windows.py` builds `dist/ScopeDesk-0.8-Windows.zip` with an unsigned x64 launcher, Python 3.12.10 and Windows dependency wheels. Extract the whole ZIP and open `ScopeDesk.exe` or `Start.cmd`. Keep the runtime files beside the launcher. The portable app opens the full-screen interface by default.
 
 The included `Install.ps1` optionally copies it to `%LOCALAPPDATA%\ScopeDesk` and adds a desktop shortcut. Workspaces stay under your user profile. The [GitHub Actions runs](https://github.com/agraw22-sudo/ScopeDesk-framework/actions) include downloadable Windows builds under Artifacts after the runtime checks pass. The desktop shortcut and manual Windows Terminal rendering need a hands-on check.
 
 ## The full-screen workspace
 
-Use the sidebar to open Dashboard, Evidence, Findings, References, Memory, Passages, AI usage, Models, Jobs, Activity, Program, Accounts, Providers, Policies, Plugins, Settings or Diagnostics. Select a row to read its details. The detail panel scrolls. Press **Ctrl+F** to focus the search field, **Ctrl+R** to refresh and **Esc** to return to the console menu.
+Use the sidebar to open Dashboard, Evidence, Findings, References, Memory, Passages, AI usage, Models, Jobs, Activity, Program, Accounts, Providers, Policies, Plugins, Settings, Recovery or Diagnostics. Select a row to read its details. The detail panel scrolls. Press **Ctrl+F** to focus the search field, **Ctrl+R** to refresh and **Esc** to return to the console menu.
 
 Evidence supports filters such as `status:200 role:reader method:GET`. Memory searches saved documents, finding text and private research notes including workspace memories. Search stays local. It uses text matching and ranking by term frequency, with extra weight for titles.
 
@@ -113,7 +144,7 @@ Use these at the numbered console. Replace finding and job numbers with IDs from
 | `plugins` / `doctor` | Inspect installed review plugins or check dependencies |
 | `cvss` / `vault` | Calculate CVSS 3.1 or create an encrypted workspace copy |
 
-At most eight jobs can remain uncollected. The worker setting controls concurrency when you open a workspace. Workers parse snapshots, while the interface owns database writes. Import results require review before saving. With one completed job, `jobs` collects it directly. With several jobs, use `collect <id>`. Collect or cancel jobs before switching workspaces. Queues remain in memory for the current process.
+At most eight jobs can remain uncollected. The worker setting controls concurrency when you open a workspace. Workers parse snapshots, while the interface owns database writes. Import results require review before saving. With one completed job, `jobs` collects it directly. With several jobs, use `collect <id>`. Collect or cancel jobs before switching workspaces. Uncollected task instructions survive a restart. Worker progress and computed results stay in memory until exit.
 
 ## Policy references
 

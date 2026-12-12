@@ -13,4 +13,4 @@ if (!(Test-Path $python)) {
 }
 & $python -m pip install "${PSScriptRoot}[full]"
 if ($LASTEXITCODE -ne 0) { throw "ScopeDesk installation failed." }
-Write-Output "Start ScopeDesk with & `"$python`" -m scopedesk"
+Write-Output "Start ScopeDesk with & `"$python`" -m scopedesk --tui"

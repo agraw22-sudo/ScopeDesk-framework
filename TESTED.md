@@ -1,18 +1,29 @@
-# What the tests cover
+# Verification notes for 0.6
 
-Run these from the checkout with Python 3.10 or newer.
+The Linux Python 3.12 environment passed 55 tests after the v0.6 changes. The suite covers the earlier importer, scope, validation, vault and reporting behavior plus the additions below.
+
+- Textual headless navigation, finding search, literal markup in titles and returning to a console action.
+- Evidence filters, malformed numeric filters and SQL injection attempts in search terms.
+- Local search across documents, findings and private notes.
+- Policy change detection, declined revisions, retained history and unchanged authorization settings.
+- AI fallback after a temporary provider failure, provider provenance, authentication failures and a route with no alternate destination.
+- Queue limits, cancellation before execution, worker failures and collecting multiple jobs.
+- Public documentation URL checks, Firecrawl request format and GitHub ownership checks.
+- Diagnostics that omit API key values.
+
+The integration suite starts a loopback server and imports its captured HTTP exchange. No third-party assessment is involved. AI, Firecrawl, GitHub and Ollama tests use simulated responses. Real service credentials, availability and model output quality remain unverified.
+
+The Windows package builder produces a ZIP with an unsigned distlib PE launcher, the Python 3.12.10 embeddable runtime and Windows x64 dependency wheels. The archive and launcher payload were inspected on Linux. Native Windows execution, the installer shortcut and the full-screen interface in Windows Terminal remain unverified locally. The GitHub workflow runs the test suite on Linux and Windows and builds and smoke-tests the portable runtime. Check the workflow outcome before treating those platforms as verified.
+
+Run from the repository root with the full extras installed.
 
 ```sh
 python -m unittest discover -s tests -v
 python benchmark.py
 ```
 
-The tests start a server on the loopback interface, save one HTTP exchange, and check what survives an import and export. They also cover scope rules, duplicate entries, review decisions, stale edits and database rollback.
+The benchmark repeats six fixed status-rule examples 1,000 times. It reports timing, peak traced Python allocations, status-rule accuracy and a status-rule false-positive rate. Those results only describe the fixed comparator examples. They do not measure vulnerability discovery accuracy.
 
-The AI tests use simulated replies. They check request formats, redirects and retries. Live model quality and provider credentials need a separate check.
+Background tasks are limited to eight uncollected jobs. They are kept in memory and are lost when the process closes. They do not resume after a crash. The worker setting takes effect when opening a workspace.
 
-The benchmark repeats six examples 1,000 times. It measures how quickly the comparator can match HTTP codes to a role rule and how much Python memory it allocates. Its accuracy score applies only to those six examples. A rule match alone can't tell you whether someone saw data they shouldn't have seen.
-
-## Version 0.5 checks
-
-Install the full extras before running the suite to exercise the PDF, CVSS and encrypted workspace tests. The vault tests include wrong passphrases, concurrent access, closing and reopening, and a simulated failure during file replacement. The Ollama and model tests use simulated responses. Verify any generated wording against the original records.
+Policy monitoring checks on workspace startup when enabled. Remote checks require confirmation. There is no scheduler while the program is closed. Search uses indexed metadata filters and substring matching. Semantic embeddings, an online plugin store, and repository editing from the application are still pending.

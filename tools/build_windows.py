@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 import urllib.request
 import zipfile
 
-VERSION = "0.8"
+VERSION = "0.9"
 RUNTIME = "3.12.10"
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -74,7 +74,7 @@ def main():
         if not args.dependencies:
             subprocess.run([sys.executable, "-m", "pip", "install", "--target", str(deps), "--platform", "win_amd64",
                 "--python-version", "3.12", "--implementation", "cp", "--only-binary=:all:", "--no-compile",
-                "textual>=8.2,<9", "rich>=13", "reportlab>=4", "cryptography>=43", "cvss>=3.4,<4", "colorama", "pywin32-ctypes>=0.2.3,<1"], check=True)
+                "textual>=8.2,<9", "rich>=13", "reportlab>=4", "cryptography>=43", "pypdf>=6.10,<7", "cvss>=3.4,<4", "colorama", "pywin32-ctypes>=0.2.3,<1"], check=True)
         build(runtime, deps, args.output)
 
 

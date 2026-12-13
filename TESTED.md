@@ -1,6 +1,6 @@
 # Verification notes for 0.9
 
-Linux, Python 3.12.16, 96 tests collected. 91 passed locally and five were skipped because Textual and CVSS were unavailable. Version, practice and diagnostics ran. See [Actions](https://github.com/agraw22-sudo/ScopeDesk-framework/actions) for the full dependency matrix and Windows portable checks.
+Linux, Python 3.12.16, 97 tests collected. 92 passed locally and five were skipped because Textual and CVSS were unavailable. Version, practice and diagnostics ran. See [Actions](https://github.com/agraw22-sudo/ScopeDesk-framework/actions) for the full dependency matrix and Windows portable checks.
 
 Tests use synthetic summaries, a temporary Git repository, mock GitHub and SMTP responses, local policy files and disposable databases. They cover signature changes, permission denial, rollback, revocation, protected replies, stale feedback, migration, altered events, reminders and file imports. Real delivery, external policy changes, GitHub writes from the app, manual Windows desktop use and hostile PDF containment have not been verified. The signed checklist mechanism accepts data only.
 

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import __version__, advisor, context, desk, diagnostics, history, inbox, integrations, plugins, review, search
 from .jobs import Jobs
+from . import schedule, team, audit
 from .core import DEFAULT_MB, FIELDS, STATES, Workspace, label, read_json, require
 from .output import export
 from .rules import compare
@@ -49,8 +50,10 @@ class Console:
     def __init__(self,path):
         self.path = Path(path).expanduser().absolute()
         self.w = open_workspace(self.path)
+        team.deliver(self.w)
         self.tasks = Jobs(workers=self.w.config("workers", 1))
         self.pool = self.tasks
+        self.reported = set()
         self.last_provider = None
 
     @property
@@ -84,6 +87,7 @@ class Console:
         self.tasks.shutdown()
         self.tasks = Jobs(workers=self.w.config("workers", 1))
         self.pool = self.tasks
+        self.reported = set()
 
     def sessions(self):
         show(self.rows("select * from sessions"))
@@ -147,7 +151,7 @@ class Console:
         r = self.w.report(item)
         show(r)
         confirm("I reviewed this version for accuracy and sensitive data")
-        export(r,ask_path("New output file (.md, .json, .html or .pdf)"))
+        export(r,ask_path("New output file (.md, .json, .html, .csv, .txt or .pdf)"))
         with self.w.db:
             self.w.event("exported report",item)
 
@@ -222,7 +226,15 @@ class Console:
             history.remember(self.w, item, report, "Researcher", note)
 
     def import_report(self):
-        batch = inbox.preview(self.w, ask_path("Burp issues XML or ZAP JSON path"))
+        try:
+            self.preview_report()
+        except (ValueError,OSError):
+            with self.w.db:
+                self.w.event("report import cancelled or rejected")
+            raise
+
+    def preview_report(self):
+        batch = inbox.preview(self.w, ask_path("Report path (.xml .json .sarif .csv .pdf .md)"))
         print(f"{sum(batch.counts.values())} entries in {len(batch.counts)} groups. "
               f"Skipped {batch.skipped} outside the exact URL list.")
         if not batch.counts:
@@ -268,11 +280,99 @@ class Console:
         show(compare(self.w.report(item)["evidence"],rules,self.w.config("workers",1)))
 
     def plugin(self):
-        show(["status",*plugins.available()])
-        name = ask("Plugin name")
-        if name!="status":
-            confirm("I trust this installed plugin to run Python with my user permissions")
-        show(plugins.run(name,self.w.report(number("Finding ID"))))
+        items = plugins.catalog(self.w)
+        show(items)
+        name = ask("Installed plugin name")
+        require(name in items and items[name]["installed"], "Install this checklist first")
+        report = self.w.report(number("Finding ID"))
+        if name == "status":
+            result = plugins.run(name,report)
+        else:
+            result = plugins.checklist(self.w,name,report)
+        show(result)
+
+    def manage_plugin(self,action):
+        show(plugins.catalog(self.w))
+        name = ask("Checklist name")
+        version = None
+        if action in ("install","update","rollback"):
+            version = number("Release number")
+            show(plugins.verify(plugins.CATALOG[name][version]))
+        plugins.change(self.w,action,name,confirm(f"Approve {action} for {name}"),version)
+
+    def alert_settings(self):
+        topics = {"Review","Job","Policy","Status","Reminders"}
+        show({"optional":sorted(topics),"muted":self.w.config("muted",[])})
+        muted = {v.strip() for v in ask("Comma-separated topics to mute or blank for none").split(",") if v.strip()}
+        require(muted <= topics,"Unknown topic")
+        self.w.setting("muted",sorted(muted))
+
+    def schedule_policy(self):
+        show(integrations.policies(self.w))
+        key = number("Policy source ID")
+        source = next((s for s in integrations.policies(self.w) if s["id"]==key),None)
+        require(source,"Unknown policy source")
+        minutes = number("Minutes between checks (5–10080, 0 disables)")
+        if minutes and source["kind"] == "firecrawl":
+            show({"recurring Firecrawl request":source["origin"],"interval minutes":minutes})
+            confirm("Allow recurring retrieval of this URL while the full-screen workspace is open. Service credits may apply")
+        audit.guard(self.w,"schedule",True)
+        schedule.configure(self.w,key,minutes)
+        print("Schedule saved. Open tui to run scheduled checks.")
+
+    def share_review(self):
+        data = team.packet(self.w,number("Finding ID"))
+        show(data)
+        confirm("I reviewed all fields for private information before export")
+        audit.guard(self.w,"share",True)
+        password = getpass("Review passphrase (share separately): ")
+        require(password==getpass("Repeat passphrase: "),"Passphrases differ")
+        team.write(ask_path("New review JSON file"),team.crypt(data,password))
+        with self.w.db:
+            self.w.event("exported protected review",data["finding"])
+
+    @staticmethod
+    def respond():
+        password = getpass("Review passphrase: ")
+        request = team.load(ask_path("Review JSON file"),"review",password)
+        show(request)
+        response = team.reply(request,ask("Reviewer alias"),ask("Review comment"))
+        show(response)
+        confirm("Write this reply to a new file")
+        team.write(ask_path("New reply JSON file"),team.crypt(response,password))
+
+    def receive(self):
+        data = team.load(ask_path("Reply JSON file"),"comment",getpass("Review passphrase: "))
+        show(data)
+        confirm("Record this comment with an unverified reviewer alias")
+        show({"comment":team.accept(self.w,data)})
+
+    def comment(self):
+        request = team.packet(self.w,number("Finding ID"))
+        show({"comment": team.accept(self.w,team.reply(request,ask("Alias"),ask("Comment")))})
+
+    def mail(self):
+        import os
+        address = os.getenv("SCOPEDESK_SMTP_USER","")
+        show({"recipient":address,"host":os.getenv("SCOPEDESK_SMTP_HOST"),"unread":team.unread(self.w)})
+        team.email_digest(self.w,address,confirm("Email this count over TLS"))
+
+    def versions(self):
+        key = number("Finding ID")
+        show([dict(row,snapshot=json.loads(row["snapshot"])) for row in self.w.db.execute(
+            "SELECT * FROM report_history WHERE finding=? ORDER BY id DESC LIMIT 20",(key,))])
+
+    def messages(self):
+        team.deliver(self.w)
+        show(self.rows("SELECT * FROM alerts ORDER BY seen,id DESC LIMIT 100"))
+
+    def poll_jobs(self):
+        for job in self.tasks.list():
+            if job["state"] in ("ready","failed") and job["id"] not in self.reported:
+                with self.w.db:
+                    team.notify(self.w,"Job",f"Job {job['id']} {job['state']}. Use collect {job['id']}.",
+                                f"job:{job['id']}:{job['state']}")
+                self.reported.add(job["id"])
 
     def import_folder(self, directory=None):
         directory = directory or ask_path("Folder of existing XML and JSON reports")
@@ -550,7 +650,21 @@ class Console:
         print("Check subscribed policies on startup", "enabled" if enabled else "disabled")
 
     def github(self):
-        show(integrations.github_owned(ask("Your GitHub owner/repository (requires gh auth login)")))
+        repo = ask("Your GitHub owner/repository (requires gh auth login)")
+        action = ask("info, issues, docs, branch, review, issue or draft") or "info"
+        params = {}
+        if action=="review":
+            params["number"] = number("Pull request number")
+        if action in ("draft","issue"):
+            params["title"] = ask("Public-safe title")
+            if action=="draft":
+                params["head"] = ask("Existing branch targeting the default branch")
+        show({"repository":repo,"operation":action,"parameters":params})
+        result = integrations.repository_action(self.w,repo,action,params,confirm("Approve this GitHub operation"))
+        show(result)
+        if action=="docs":
+            confirm("Keep this README as a local reference")
+            context.save(self.w,"reference",repo+" README",result)
 
     def tui(self):
         try:
@@ -558,7 +672,11 @@ class Console:
         except ImportError:
             print('Textual is missing. Opening the console menu. Install it with python -m pip install ".[tui]"')
             return
-        pending = ResearchDesk(self).run()
+        self.scheduler = schedule.Scheduler()
+        try:
+            pending = ResearchDesk(self).run()
+        finally:
+            self.scheduler.close(self.w)
         if pending:
             try:
                 self.command(pending)
@@ -645,7 +763,22 @@ class Console:
             self.chat(text[4:].strip())
             return
         phrase = " ".join(text.lower().split())
+        action = re.fullmatch(r"(resolve|read alert) ([0-9]+)", phrase)
+        if action:
+            (team.resolve if action[1]=="resolve" else team.acknowledge)(self.w,int(action[2]))
+            return
+        if phrase in ("plugin install","plugin update","plugin rollback","plugin remove","plugin revoke"):
+            return self.manage_plugin(phrase.split()[1])
         shortcuts = {
+            "imports":lambda:show(self.rows("SELECT digest,count(*) AS groups_seen,sum(occurrences) AS entries FROM imports GROUP BY digest")),
+            "email count":self.mail, "versions":self.versions,
+            "remind":lambda:team.remind(self.w,number("Finding ID"),ask("UTC date YYYY-MM-DD")),
+            "audit":lambda:show(audit.verify(self.w.db)), "alert settings":self.alert_settings,
+            "plugin run":self.plugin,
+            "policy schedule":self.schedule_policy,
+            "schedules":lambda:show(self.rows("SELECT * FROM scheduled_checks")),
+            "review copy":self.share_review, "review reply":self.respond, "review import":self.receive,
+            "comment":self.comment, "comments":lambda:show(team.comments(self.w)), "alerts":self.messages,
             "updates": lambda: show(preferences.updates()), "store key": self.store_key,
             "backup": self.backup, "restore": self.restore,
             "recovery": lambda: show(self.rows("SELECT slot,changed FROM editor_drafts")),
@@ -655,7 +788,7 @@ class Console:
             "tui": self.tui, "doctor": lambda: show(diagnostics.check()), "ai fallback": self.fallback,
             "policy add": self.add_policy, "policy sync": self.sync_policy, "policy watch": self.watch_policy,
             "policies": lambda: show(integrations.policies(self.w)), "github": self.github,
-            "plugins": lambda: show(diagnostics.check()["installed plugins"]),
+            "plugins": lambda: show(plugins.catalog(self.w)),
             "edit": self.editor, "provider": self.provider, "settings": self.settings,
             "scope": self.scope, "sessions": self.sessions, "capture": self.capture,
             "dashboard": self.dashboard, "ollama": self.ollama, "chats": self.conversations,
@@ -683,6 +816,8 @@ class Console:
             return
         if phrase not in ("help", "?"):
             print("Unknown command. Try one of these.")
+        print("imports | versions | remind | email count | audit | alert settings | plugins | plugin install | plugin update | plugin rollback | plugin revoke | plugin remove | plugin run | policy schedule | schedules")
+        print("review copy | review reply | review import | comment | comments | resolve 1 | alerts | read alert 1")
         print("backup | restore | recovery | resume 1 | updates | store key")
         print("remember <title> | find <words> | index docs | semantic <question> | rag <question> | rag semantic <question>")
         print("usage | models | prices | rate 1")
@@ -721,7 +856,11 @@ class Console:
                         "AI fallback": self.fallback, "Add policy source": self.add_policy,
                         "Compare subscribed policies": self.sync_policy, "Owned GitHub repository": self.github})
         while True:
+            self.poll_jobs()
             desk.menu(actions, self.path, self.w, self.job)
+            count = team.unread(self.w)
+            if count:
+                print(f"{count} unread notifications. Type alerts to view.")
             if not self.w.config("scope"):
                 print("New workspace. Choose 2 to load scope or 3 to open another workspace.")
             try:
@@ -745,6 +884,7 @@ def main():
     parser.add_argument("--version", action="version", version="ScopeDesk " + __version__)
     parser.add_argument("--tui", action="store_true", help="Open the full-screen terminal interface")
     parser.add_argument("--console", action="store_true", help="Use the numbered menu")
+    parser.add_argument("--reply",action="store_true",help="Reply to an encrypted review without opening a workspace")
     parser.add_argument("--doctor", action="store_true", help="Check dependencies and exit")
     parser.add_argument("--workspace",default=str(Path.home()/".scopedesk"/"default"))
     parser.add_argument("--practice", action="store_true", help="Run a disposable report review and exit")
@@ -756,6 +896,9 @@ def main():
         show(review.practice())
         return
     try:
+        if args.reply:
+            Console.respond()
+            return
         app = Console(args.workspace)
         try:
             if app.w.config("policy_auto_check", False):
@@ -768,7 +911,7 @@ def main():
             app.w.db.close()
     except (EOFError,KeyboardInterrupt):
         pass
-    except (ValueError,OSError,sqlite3.Error) as exc:
+    except (ValueError,OSError,sqlite3.Error,KeyError,TypeError,RecursionError) as exc:
         parser.exit(1,"Workspace error: " + ascii(str(exc)) + "\n")
 
 

@@ -5,6 +5,18 @@ from pathlib import Path
 
 def render(report, fmt):
     raw = json.dumps(report, ensure_ascii=False, indent=2)
+    if fmt == "txt":
+        return "\n\n".join(f"{k.upper()}\n{display(v)}" for k,v in report.items()) + "\n"
+    if fmt == "csv":
+        import csv
+        from io import StringIO
+        stream = StringIO(newline="")
+        writer = csv.writer(stream)
+        writer.writerow(["field","value"])
+        for k,v in report.items():
+            value = display(v)
+            writer.writerow([k, "'" + value if value.lstrip().startswith(("=","+","-","@")) else value])
+        return stream.getvalue()
     if fmt == "json":
         return raw
     if fmt == "html":
@@ -15,7 +27,7 @@ def render(report, fmt):
                 + "".join(f"<section><h2>{html.escape(k.title())}</h2><pre>{html.escape(display(v))}</pre></section>"
                           for k,v in report.items()) + '</html>')
     if fmt != "md":
-        raise ValueError("Choose .md, .json, .html or .pdf")
+        raise ValueError("Choose .md, .json, .html, .pdf, .csv or .txt")
     return "\n\n".join("## " + k.title() + "\n\n" + "\n".join("    " + line for line in display(v).split("\n"))
                         for k,v in report.items()) + "\n"
 
@@ -32,7 +44,7 @@ def export(report, path):
             stream.write(output)
         return
     content = render(report,dest.suffix[1:].lower())
-    with dest.open("x",encoding="utf-8") as stream:
+    with dest.open("x",encoding="utf-8",newline="") as stream:
         stream.write(content)
 
 

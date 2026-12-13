@@ -78,6 +78,13 @@ class Workspace:
         self.db.row_factory = sqlite3.Row
         self.db.executescript(files("scopedesk").joinpath("schema.sql").read_text(encoding="utf-8"))
 
+        from . import audit
+        try:
+            audit.initialize(self.db)
+            self.role = audit.owner(self)
+        except Exception:
+            self.db.close()
+            raise
         with self.db:
             self.db.execute("insert or ignore into config values('body_key',?)",
                             (json.dumps(secrets.token_hex(32)),))
@@ -87,7 +94,9 @@ class Workspace:
         return json.loads(row[0]) if row else default
 
     def event(self, action, item=None):
-        self.db.execute("insert into events(action,object_id) values(?,?)", (action,item))
+        from . import audit
+        key = self.db.execute("insert into events(action,object_id) values(?,?)",(action,item)).lastrowid
+        audit.append(self.db,key)
 
     def setting(self, key, value):
         with self.db:
@@ -158,6 +167,8 @@ class Workspace:
                                         (json.dumps(data),item)).rowcount, "Unknown finding")
                 self.db.execute("delete from links where finding=?", (item,))
             self.db.executemany("insert into links values(?,?)", [(item,i) for i in evidence])
+            from .team import remember_version
+            remember_version(self,item)
             self.event("saved draft",item)
         return item
 
@@ -182,4 +193,7 @@ class Workspace:
                 require(r["observed"].strip() != r["expected"].strip(),"Describe the discrepancy")
             self.db.execute("update findings set status=?,reviewer=? where id=?",(status,label(reviewer),item))
             self.event("reviewed as " + status,item)
+            from .team import notify, remember_version
+            remember_version(self,item)
+            notify(self,"Status",f"Report {item} moved to {status}")
 

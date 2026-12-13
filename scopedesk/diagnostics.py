@@ -9,7 +9,7 @@ from . import plugins
 
 def check():
     packages = {}
-    for name in ("textual", "rich", "reportlab", "cryptography", "cvss"):
+    for name in ("textual", "rich", "reportlab", "cryptography", "cvss", "pypdf"):
         try:
             packages[name] = metadata.version(name)
         except metadata.PackageNotFoundError:

@@ -7,6 +7,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 import re
 
+from . import formats
 from .core import DEFAULT_MB, label, require, route
 
 
@@ -53,8 +54,10 @@ def preview(workspace, path):
     with Path(path).open("rb") as stream:
         raw = stream.read(limit + 1)
     require(len(raw) <= limit, "Report exceeds workspace file limit")
-    parser = {".xml": burp_records, ".json": zap_records}.get(Path(path).suffix.lower())
-    require(parser, "Choose a Burp .xml or ZAP .json file")
+    parser = {".xml":burp_records, ".json":formats.structured, ".csv":formats.rows,
+              ".sarif":formats.structured, ".pdf":formats.pdf,
+              ".md":lambda data:formats.text_records(data.decode("utf-8-sig"),"Markdown")}.get(Path(path).suffix.lower())
+    require(parser, "Unsupported report file")
     counts = Counter()
     skipped = 0
     levels = {"0": "Information", "1": "Low", "2": "Medium", "3": "High"}
@@ -69,8 +72,8 @@ def preview(workspace, path):
             level = levels.get(str(severity), "Unknown") if source == "ZAP" else severity
             if level not in ("High", "Medium", "Low", "Information", "False positive"):
                 level = "Unknown"
-            counts[(source, label(str(rule)), label(title), route(url), level)] += 1
-    except (AttributeError, KeyError, TypeError) as exc:
+            counts[(source, formats.clean(label(str(rule))), formats.clean(label(title)), route(url), level)] += 1
+    except (AttributeError, KeyError, TypeError, IndexError, RecursionError) as exc:
         raise ValueError("Malformed report structure") from exc
     return Batch(sha256(raw).hexdigest(), counts, skipped)
 

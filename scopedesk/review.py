@@ -1,4 +1,5 @@
 """Review the completeness and consistency of existing records."""
+from .formats import EXTENSIONS
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -45,7 +46,7 @@ def folder_preview(workspace, directory):
     results = []
     size = 0
     for path in directory.iterdir():
-        if path.is_symlink() or path.suffix.lower() not in (".xml", ".json") or not path.is_file():
+        if path.is_symlink() or path.suffix.lower() not in EXTENSIONS or not path.is_file():
             continue
         require(len(results) < 100, "Select a folder with at most 100 reports")
         size += path.stat().st_size

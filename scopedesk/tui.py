@@ -2,6 +2,7 @@
 import json
 
 from rich.text import Text
+from . import team, plugins
 from .screens import Editor, Compare
 from textual import on
 from textual.app import App, ComposeResult, SystemCommand
@@ -37,7 +38,7 @@ class ResearchDesk(App):
                 ("ctrl+d", "compare", "Compare"), ("f6", "cycle_theme", "Theme"),("q", "quit", "Back to console"), ("ctrl+f", "focus_search", "Search"),
                 ("ctrl+r", "refresh", "Refresh"), ("escape", "quit", "Console")]
     VIEWS = ("Dashboard", "Evidence", "Findings", "References", "Memory", "Jobs", "Activity",
-             "Program", "Accounts", "Providers", "Policies", "Plugins", "Settings", "Diagnostics", "AI usage", "Models", "Passages", "Recovery")
+             "Program", "Accounts", "Providers", "Policies", "Plugins", "Settings", "Diagnostics", "AI usage", "Models", "Passages", "Recovery", "Notifications", "Comments", "Schedules")
 
     def __init__(self, console):
         super().__init__()
@@ -64,13 +65,29 @@ class ResearchDesk(App):
         if theme in self.available_themes:
             self.theme = theme
         self.refresh_records()
-        self.set_interval(1, self.update_status)
+        self.previous_unread = team.unread(self.controller.w)
+        self.set_interval(1, self.poll)
+
+    def poll(self):
+        self.controller.poll_jobs()
+        scheduler = getattr(self.controller, "scheduler", None)
+        if scheduler:
+            scheduler.tick(self.controller.w)
+        unread = team.unread(self.controller.w)
+        if len(self.screen_stack) > 1:
+            return
+        if unread > self.previous_unread:
+            self.notify(f"{unread} unread notifications")
+            if self.view in ("Notifications","Jobs","Schedules","Comments"):
+                self.refresh_records()
+        self.previous_unread = unread
+        self.update_status()
 
     def update_status(self):
         if len(self.screen_stack) > 1:
             return
         counts = desk.metrics(self.controller.w)
-        state = f"{len(self.controller.tasks.entries)} jobs"
+        state = f"{len(self.controller.job_list())} jobs   {team.unread(self.controller.w)} unread"
         self.query_one("#status", Static).update(plain(
             f"{self.view}   |   {counts['evidence']} evidence   {sum(r['count'] for r in counts['findings'])} findings   {state}\n"
             + str(self.controller.path)))
@@ -104,7 +121,17 @@ class ResearchDesk(App):
         table.add_columns("ID", "Record", "Details")
         self.records = []
         try:
-            if self.view == "Recovery":
+            if self.view == "Notifications":
+                records = self.controller.rows("SELECT * FROM alerts ORDER BY seen,id DESC LIMIT 100")
+                rows = [(r["id"],r["topic"] if r["seen"] else "* "+r["topic"],r["message"]) for r in records]
+            elif self.view == "Comments":
+                records = team.comments(workspace)
+                rows = [(r["id"],f"Finding {r['finding']} / {r['author']}", "Resolved" if r["resolved"] else
+                         "Open" if r["current"] else "Older version") for r in records]
+            elif self.view == "Schedules":
+                records = self.controller.rows("SELECT * FROM scheduled_checks")
+                rows = [(r["source"],f"{r['minutes']} min",r["last_result"] or "Waiting") for r in records]
+            elif self.view == "Recovery":
                 records = self.controller.rows("SELECT slot,changed FROM editor_drafts ORDER BY changed DESC")
                 rows = [(r["slot"], "Finding " + str(r["slot"]) if r["slot"] else "New finding", r["changed"]) for r in records]
             elif self.view == "AI usage":
@@ -146,7 +173,7 @@ class ResearchDesk(App):
                         "Program": lambda: workspace.config("scope", {"setup": "Use :scope to import program rules"}),
                         "Providers": lambda: {"primary": workspace.config("ai"), "fallback": workspace.config("ai_fallback", [])},
                         "Diagnostics": diagnostics.check,
-                        "Plugins": lambda: {p["name"]: p for p in diagnostics.check()["installed plugins"]},
+                        "Plugins": lambda: plugins.catalog(workspace),
                         "Settings": lambda: {k: workspace.config(k, default) for k, default in
                             (("workers", 1), ("mb", 8), ("timeout", 30), ("retries", 0), ("save_chats", False), ("policy_auto_check", False))}}[self.view]()
                 records = [{"name": k, "value": v} for k, v in data.items()]
@@ -178,7 +205,7 @@ class ResearchDesk(App):
             yield SystemCommand("Cycle workspace theme", "Save the next theme", self.action_cycle_theme)
             for name in self.VIEWS:
                 yield SystemCommand("Open " + name, "Workspace view", lambda n=name: self.open_view(n))
-            for cmd in ("backup","restore","jobs","doctor","updates"):
+            for cmd in ("backup","restore","jobs","doctor","updates","policy schedule","audit","alert settings","remind","email count","versions","plugin install","plugin update","plugin rollback","plugin revoke","plugin run","plugin remove","review copy","review reply","review import","comment"):
                 yield SystemCommand(cmd.title(), "Continue in the console", lambda c=cmd: self.exit(c))
 
     def open_view(self, name):

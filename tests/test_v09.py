@@ -288,3 +288,9 @@ class Security(unittest.TestCase):
         w=Workspace(path)
         self.addCleanup(w.db.close)
         self.assertEqual(audit.verify(w.db)["events"],1)
+
+    def test_report_line_endings(self):
+        from scopedesk.formats import text_records
+        for sep in ("\n","\r\n","\r"):
+            block=sep.join(["## ScopeDesk Report","rule: R","title: Sample","asset: "+self.asset,"severity: Low"])
+            self.assertEqual(list(text_records(block,"Markdown")),[("Markdown","R","Sample",self.asset,"Low")])

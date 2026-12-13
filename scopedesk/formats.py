@@ -29,6 +29,7 @@ def rows(raw):
 
 def text_records(text,source):
     # One labelled block per summary, including extracted text from a PDF.
+    text = text.replace("\r\n","\n").replace("\r","\n")
     found = False
     for block in re.split(r"(?im)^[ \t]*(?:#{1,2}[ \t]+)?ScopeDesk Report[ \t]*$",text)[1:]:
         fields = {}

@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scopedesk"
-version = "0.8.0"
+version = "0.9.0"
 description = "Local evidence review for authorized security assessments"
 requires-python = ">=3.10"
 dependencies = []
 
 [project.optional-dependencies]
-full = ["textual>=8.2,<9", "rich>=13", "reportlab>=4", "cvss>=3.4,<4", "cryptography>=43", "pywin32-ctypes>=0.2.3, <1; sys_platform == 'win32'"]
+full = ["textual>=8.2,<9", "rich>=13", "reportlab>=4", "cvss>=3.4,<4", "cryptography>=43", "pypdf>=6.10,<7", "pywin32-ctypes>=0.2.3, <1; sys_platform == 'win32'"]
 tui = ["textual>=8.2,<9"]
 
 [project.scripts]

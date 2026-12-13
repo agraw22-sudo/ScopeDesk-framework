@@ -2,7 +2,59 @@
 
 Keep captures, test-account roles and report drafts in one research workspace. ScopeDesk helps you compare recorded behavior, check the evidence behind a finding and prepare a report you can stand behind.
 
-## What's new in 0.8
+## ScopeDesk 0.9 · Review and integrations
+
+Back up your workspace **before opening it**. Use the full install below for encrypted review files, signed checklists and PDF support. Existing workspaces bind to the first local account that opens them in 0.9. Keep the backup for downgrades and moves to a different account. New history tables can increase disk use.
+
+### Pass a report to a reviewer
+
+1. Run `review copy`, select the report and inspect every field. Confirm, then choose a long, unique passphrase and a new output file. This includes report text and evidence IDs. Remove any sensitive details first.
+2. Give the reviewer the file and send the passphrase separately. They can run `python -m scopedesk --reply` without opening the owner's database. They can read that snapshot and write an encrypted reply. Anyone with the passphrase can do the same. Verify identity separately.
+3. Use `review import` and confirm the comment. Changed reports and repeated replies are rejected. Use `comment`, `comments`, `resolve 1` and `versions` for local work. Versions shows up to 20 snapshots taken at save and review since upgrading. Comments never approve disclosure. Review the final export yourself. ScopeDesk has no automatic submission.
+
+### Checklist permissions
+
+`plugins` lists editorial, handoff and classification checklists. Run `plugin install`, choose `editorial`, enter release `1`, review its field list and type `YES`. Try `plugin run` and `plugin update` to release 2. Use `plugin rollback` for an older allowed release. `plugin remove` drops permission. `plugin revoke` also blocks reinstallation of the active version in this workspace.
+
+The registry ships with the app. ScopeDesk checks the embedded Ed25519 signature, API version and field list on installation and use. Packages declare zero dependencies. Only the fixed empty-field check can run, with at most 13 fields. No plugin code, credentials, network or file operations are available to a checklist. The built-in status view remains. Third-party Python entry points may appear in diagnostics but cannot run. There is no arbitrary-code sandbox, online marketplace, background plugin process or OS resource controller. Signatures cover the manifests only. Trust in the bundled public key depends on obtaining an intact application.
+
+### Reports
+
+Use `import` or `import folder` after setting exact permitted URLs. Use `imports` for saved digests and counts. The inbox stores unverified summaries. Repeated files are skipped and matching groups within a source share an entry. Only exact approved URL references qualify. Local source paths and opaque component identifiers are skipped.
+
+| Input | Accepted profile |
+| --- | --- |
+| XML or JSON | Burp issues XML, ZAP traditional JSON or JSON with `format` equal to `scopedesk-summary-1` and a `records` array of objects using the four CSV keys |
+| CSV | UTF-8 header `rule,title,asset,severity` |
+| SARIF 2.1.0 | Results with ruleId, message.text and physicalLocation.artifactLocation.uri |
+| CycloneDX JSON 1.4–1.7 | Vulnerabilities with id and affects[].ref matching permitted URLs |
+| Markdown or PDF | Heading `ScopeDesk Report` followed by four labelled lines as below. Use trusted text PDFs only, under 2 MB and up to 20 pages. Each page needs a heading. No OCR. |
+
+```text
+ScopeDesk Report
+rule: DOC-1
+title: Example record
+asset: https://example.invalid/record
+severity: Low
+```
+
+These are narrow input profiles. Exported reports have different layouts. Redaction of common secret and email patterns in imported titles and rule IDs is best effort. Check the input yourself. PDF text extraction runs locally without a hardened parser sandbox.
+
+### Notifications and policy checks
+
+- `policy schedule` accepts a saved source ID and 5–10080 minutes. Enter 0 to disable. Checks run while the full-screen view is open, starting when due. Recurring Firecrawl reads require approval and may consume credits. `schedules` shows the last result. Changes and failures raise alerts. Use `policy sync` to review the diff and decide whether to accept it. Scope stays unchanged.
+- `remind` schedules a UTC date. Due reminders are processed on workspace open and when running `alerts`. Use `read alert 1` to acknowledge and `alert settings` to mute optional topics. Permission alerts remain on.
+- `email count` previews the recipient and sends only the unread count after approval. Configure `SCOPEDESK_SMTP_HOST`, `SCOPEDESK_SMTP_USER` (your email address) and `SCOPEDESK_SMTP_PASSWORD` through your environment. Requires TLS on port 465. Never commit credentials.
+- `audit` checks the SHA-256 chain of activity rows and prints a checkpoint. Save checkpoints independently. The chain starts with the existing history on upgrade. A database writer can replace the entire chain or restore an older copy. Use OS file permissions and the encrypted vault. The local owner check uses a Unix UID or Windows account name and does not authenticate users across machines.
+
+### GitHub
+
+Use `gh auth login` and then `github`. Approve one operation at a time for a repository owned by that account. Try `info`, `branch` (default branch protection), `issues` (up to 30 entries), `review` (first 30 changed files, up to 100 patch lines per file) or `docs` (preview the README and confirm saving a reference). Review snippets manually. Redaction may miss secrets. References may be used as AI context, so check them before saving.
+
+For private repositories only, `issue` opens a title-only issue and `draft` opens a draft pull request from an existing branch to the default branch. Review the branch and title first. These operations can notify collaborators or trigger repository workflows. No commits, merges, protection changes, issue closures or repository administration are performed.
+
+## Workspace controls
+
 
 Write and recover a report without leaving the full-screen workspace. Use the full install below, then start with `--tui`. Existing workspaces gain recovery and job tables on first open.
 
@@ -92,7 +144,7 @@ The numbered menu still runs with the standard library alone. Start it with `pyt
 
 ### Portable Windows package
 
-`tools/build_windows.py` builds `dist/ScopeDesk-0.8-Windows.zip` with an unsigned x64 launcher, Python 3.12.10 and Windows dependency wheels. Extract the whole ZIP and open `ScopeDesk.exe` or `Start.cmd`. Keep the runtime files beside the launcher. The portable app opens the full-screen interface by default.
+`tools/build_windows.py` builds `dist/ScopeDesk-0.9-Windows.zip` with an unsigned x64 launcher, Python 3.12.10 and Windows dependency wheels. Extract the whole ZIP and open `ScopeDesk.exe` or `Start.cmd`. Keep the runtime files beside the launcher. The portable app opens the full-screen interface by default.
 
 The included `Install.ps1` optionally copies it to `%LOCALAPPDATA%\ScopeDesk` and adds a desktop shortcut. Workspaces stay under your user profile. The [GitHub Actions runs](https://github.com/agraw22-sudo/ScopeDesk-framework/actions) include downloadable Windows builds under Artifacts after the runtime checks pass. The desktop shortcut and manual Windows Terminal rendering need a hands-on check.
 
@@ -124,13 +176,13 @@ Use these at the numbered console. Replace finding and job numbers with IDs from
 | `search status:200 role:reader` | Filter evidence by status, role, account, method, session, ID and words in the URL |
 | `recall checkout` | Search documents, findings and private notes together |
 | `add doc` / `docs` | Save or search a sanitized reference |
-| `import` / `import folder` | Preview existing Burp issues XML or ZAP traditional JSON reports |
+| `import` / `import folder` | Preview supported report summaries |
 | `inbox` | Search imported summaries and start a hypothesis |
 | `edit` / `show finding 1` | Create, edit or read a report |
 | `check 1` | Check missing fields, placeholder text, duplicate titles and evidence coverage |
 | `notes for 1` | Read or add private notes and see findings using the same evidence |
 | `validate 1` | Record a human review decision |
-| `export 1` | Review and export Markdown, JSON, HTML or PDF |
+| `export 1` | Review and export Markdown, JSON, HTML, CSV, plain text or PDF |
 | `provider` / `ai fallback` | Configure a primary model and optional fallback |
 | `ai review 1` / `ask <question>` | Ask about material you select and approve |
 | `draft 1` / `write report 1` | Review proposed summary or report edits before saving |
@@ -140,7 +192,7 @@ Use these at the numbered console. Replace finding and job numbers with IDs from
 | `jobs` / `collect 2` / `cancel 2` | List tasks, collect a result or cancel a task that has not started |
 | `policy add` / `policy sync` | Subscribe to a policy file or public policy page and compare revisions |
 | `policy watch` | Toggle policy comparison when opening this workspace |
-| `github` | Read metadata for a repository owned by your signed-in GitHub account |
+| `github` | Review your repository or open an approved private issue or draft PR |
 | `plugins` / `doctor` | Inspect installed review plugins or check dependencies |
 | `cvss` / `vault` | Calculate CVSS 3.1 or create an encrypted workspace copy |
 
@@ -176,9 +228,7 @@ Findings move through Hypothesis, Candidate, Verified, Inconclusive or False pos
 
 Default workspaces and exported reports are plain files. Use `vault` to create an encrypted copy in a new directory. Vaults need Python 3.11+ with SQLite serialization and the full extras. AES-GCM encrypts each snapshot with a scrypt-derived key. Each save rewrites the encrypted database, so large workspaces need more memory and write time. Open one instance per vault, keep the passphrase safe and back up after closing. Original sources and exports keep their separate protection.
 
-The plugin catalog lists installed Python entry points under `scopedesk.review`. A plugin receives a report snapshot and returns a JSON-compatible result. You approve execution of an installed plugin. Plugins run with your user permissions, so inspect their code before installation. An online plugin store and automatic plugin installation are still pending.
 
-The GitHub view requires GitHub CLI and `gh auth login`. It checks the signed-in account before reading repository metadata. Repository editing and publishing from inside ScopeDesk are still pending.
 
 ## Development
 
